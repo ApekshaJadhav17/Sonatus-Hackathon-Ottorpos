@@ -23,6 +23,7 @@ def process_link(metadata: MetaData):
         text = transcribe_youtube_video(metadata.url)
     else:
         text = scrape_link(metadata.url)
+        print(f"Scraped text: {text}")  # Print first 100 characters for debugging
 
     print(f"Processing link: {metadata.url}")
     time.sleep(5)
