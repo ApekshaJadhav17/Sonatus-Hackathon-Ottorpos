@@ -16,8 +16,8 @@ def get_db_connection():
     try:
         conn = psycopg2.connect(
             host="localhost",
-            database="ottorpus",  # You may need to change this to your actual database name
-            user="postgres",      # You may need to change this to your actual username
+            database="ottorpus",
+            user="postgres",
             password="password",
             cursor_factory=RealDictCursor
         )
@@ -26,15 +26,17 @@ def get_db_connection():
         print(f"Error connecting to database: {e}")
         return None
 
-def save_meta_data(metadata: MetaData):
-    """Save metadata to the database"""
+def initialize_database():
+    """Initialize database tables - call this at startup"""
     conn = get_db_connection()
     if not conn:
+        print("Failed to connect to database for initialization")
         return False
+    
     try:
         cursor = conn.cursor()
         
-        # Create table if it doesn't exist
+        # Create tables
         create_table_query = """
         CREATE TABLE IF NOT EXISTS metadata (
             uuid VARCHAR(255) PRIMARY KEY,
@@ -46,6 +48,45 @@ def save_meta_data(metadata: MetaData):
         );
         """
         cursor.execute(create_table_query)
+        conn.commit()
+        print("Database tables initialized successfully")
+        return True
+        
+    except psycopg2.Error as e:
+        print(f"Error initializing database: {e}")
+        return False
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_all_metadata():
+    """Retrieve all metadata from the database"""
+    conn = get_db_connection()
+    if not conn:
+        return []
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM metadata;")
+        rows = cursor.fetchall()
+        return [MetaData(**row) for row in rows]
+        
+    except psycopg2.Error as e:
+        print(f"Error retrieving metadata: {e}")
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+        
+def save_meta_data(metadata: MetaData):
+    """Save metadata to the database"""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    
+    try:
+        cursor = conn.cursor()
         
         # Insert metadata
         insert_query = """

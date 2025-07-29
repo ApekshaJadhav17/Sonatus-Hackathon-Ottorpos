@@ -6,11 +6,15 @@ import uuid
 
 from backend.services.EmbeddingsService import EmbeddingsInfo
 # from backend.services.WebScraperService import scrape_
-from backend.model.models import save_meta_data, MetaData
+from backend.model.db import *
 
 app = FastAPI()
-
-# Define a simple data model for POST requests
+@app.on_event("startup")
+def startup_event():
+    """Initialize the database on startup"""
+    if not initialize_database():
+        print("Database initialization failed. Exiting application.")
+        exit(1)
 
 class UserRequest(BaseModel):
     sharer: str
@@ -18,12 +22,18 @@ class UserRequest(BaseModel):
     link: str
     tags: list[str]
 
-
-
 # GET endpoint
 @app.get("/")
 def read_root():
     return {"message": "Welcome to the FastAPI app!"}
+
+@app.get("/links")
+def get_all_links():
+    # 
+    
+    _ = get_all_metadata()
+    print(_)
+    return {"message": "This endpoint will return links."}
 
 # POST endpoint
 @app.post("/upload")
@@ -38,6 +48,22 @@ def create_item(userRequest: UserRequest):
         summary_link=None  # Assuming summary_link is not provided in the request
     )
     save_meta_data(metadata)
+
+    # I want to call an async function, but dont care bout waiting for it
+
     return {"message": "Metadata saved successfully", "uuid": metadata.uuid}
 
-  
+@app.post("/slackbot_callback")
+def slackbot_callback(request: Request):
+    """
+    This endpoint is called by the Slack bot to process messages.
+    """
+    # Extract the JSON body from the request
+    body = request.json()
+    
+    # Process the body as needed
+    print(f"Received Slackbot callback with body: {body}")
+    
+    # Here you can implement logic to handle the callback, such as saving data or triggering other actions
+    
+    return {"message": "Slackbot callback processed successfully"}
