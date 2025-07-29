@@ -1,14 +1,20 @@
 import datetime
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, BackgroundTasks
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
-
+import asyncio
 import uuid
 
 from backend.services.EmbeddingsService import EmbeddingsInfo
 # from backend.services.WebScraperService import scrape_
 from backend.model.db import *
+from backend.services.service import process_link
 
+class UserRequest(BaseModel):
+    sharer: str
+    publish_to: str
+    link: str
+    tags: list[str]
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -20,15 +26,8 @@ async def lifespan(app: FastAPI):
     yield
     # Shutdown (if you need cleanup)
     print("Shutting down...")
-    
+
 app = FastAPI(lifespan=lifespan)
-
-
-class UserRequest(BaseModel):
-    sharer: str
-    publish_to: str
-    link: str
-    tags: list[str]
 
 # GET endpoint
 @app.get("/")
@@ -40,11 +39,10 @@ def get_all_links():
     # 
     metadatas = get_all_metadata()
     return metadatas
-    return {"message": "This endpoint will return links."}
 
 # POST endpoint
 @app.post("/upload")
-def create_item(userRequest: UserRequest):
+async def crate_item(userRequest: UserRequest, background_tasks: BackgroundTasks):
     # save metadata
     metadata = MetaData(
         uuid=str(uuid.uuid4()),
@@ -57,7 +55,8 @@ def create_item(userRequest: UserRequest):
     )
     save_meta_data(metadata)
 
-    # I want to call an async function, but dont care bout waiting for it
+    # async function that we do not wait for
+    background_tasks.add_task(process_link, metadata)
 
     return {"message": "Metadata saved successfully", "uuid": metadata.uuid}
 
