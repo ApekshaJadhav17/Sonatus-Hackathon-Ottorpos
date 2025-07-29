@@ -42,7 +42,7 @@ def get_all_links():
 
 # POST endpoint
 @app.post("/upload")
-async def crate_item(userRequest: UserRequest, background_tasks: BackgroundTasks):
+async def create_item(userRequest: UserRequest, background_tasks: BackgroundTasks):
     # save metadata
     metadata = MetaData(
         uuid=str(uuid.uuid4()),

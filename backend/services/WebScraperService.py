@@ -3,12 +3,47 @@ from selenium.webdriver.chrome.service import Service
 from selenium.webdriver.chrome.options import Options
 from webdriver_manager.chrome import ChromeDriverManager
 import time
+import re
+
 from bs4 import BeautifulSoup
+from youtube_transcript_api import YouTubeTranscriptApi
 
+def _get_video_id(link: str) -> str:
+    """
+    Extracts the YouTube video ID from various possible URL formats.
+    """
+    # Match standard formats
+    patterns = [
+        r"(?:https?://)?(?:www\.)?youtu\.be/([^?&]+)",  # youtu.be/VIDEOID
+        r"(?:https?://)?(?:www\.)?youtube\.com/watch\?v=([^&]+)",  # youtube.com/watch?v=VIDEOID
+        r"(?:https?://)?(?:www\.)?youtube\.com/embed/([^?&]+)"  # youtube.com/embed/VIDEOID
+    ]
 
-def transcribe_youtube_video(link:str):
-    print(f"Transcribing YouTube video: {link}")
-    pass
+    for pattern in patterns:
+        match = re.match(pattern, link)
+        if match:
+            return match.group(1)
+
+    raise ValueError(f"Could not extract video ID from link: {link}")
+
+def transcribe_youtube_video(link: str, output_path: str = "transcript.txt") -> str:
+    video_id = _get_video_id(link)
+    try:
+        # ✅ FIX: Use class method directly, don't instantiate the class\
+            
+        ytt_api = YouTubeTranscriptApi()
+        fetched_transcripts = ytt_api.fetch(video_id)
+        raw_transcript = fetched_transcripts.to_raw_data()
+    except Exception as e:
+        raise RuntimeError(f"Failed to fetch transcript: {e}")
+
+    full_transcript = "\n".join([entry["text"] for entry in raw_transcript])
+
+    with open(output_path, "w", encoding="utf-8") as f:
+        f.write(full_transcript)
+
+    return full_transcript
+
 
 def scrape_link(link: str) -> str:
     print(f"Scraping link: {link}")
