@@ -1,6 +1,7 @@
 import datetime
 from fastapi import FastAPI, Request
 from pydantic import BaseModel
+from contextlib import asynccontextmanager
 
 import uuid
 
@@ -8,13 +9,20 @@ from backend.services.EmbeddingsService import EmbeddingsInfo
 # from backend.services.WebScraperService import scrape_
 from backend.model.db import *
 
-app = FastAPI()
-@app.on_event("startup")
-def startup_event():
-    """Initialize the database on startup"""
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    # Startup
+    print("Starting up...")
     if not initialize_database():
         print("Database initialization failed. Exiting application.")
         exit(1)
+    yield
+    # Shutdown (if you need cleanup)
+    print("Shutting down...")
+    
+app = FastAPI(lifespan=lifespan)
+
 
 class UserRequest(BaseModel):
     sharer: str
@@ -30,9 +38,8 @@ def read_root():
 @app.get("/links")
 def get_all_links():
     # 
-    
-    _ = get_all_metadata()
-    print(_)
+    metadatas = get_all_metadata()
+    return metadatas
     return {"message": "This endpoint will return links."}
 
 # POST endpoint
@@ -45,7 +52,8 @@ def create_item(userRequest: UserRequest):
         published_to=userRequest.publish_to,
         time_published=datetime.datetime.now(),
         sharer=userRequest.sharer,
-        summary_link=None  # Assuming summary_link is not provided in the request
+        tags=userRequest.tags,
+        summary_link=None,  # Assuming summary_link is not provided in the request
     )
     save_meta_data(metadata)
 

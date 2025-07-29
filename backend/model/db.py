@@ -1,7 +1,7 @@
 import datetime
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from pydantic import BaseModel
+from pydantic import BaseModel, field_validator
 
 class MetaData(BaseModel):
     uuid: str
@@ -9,7 +9,15 @@ class MetaData(BaseModel):
     published_to: str
     time_published: datetime.datetime
     sharer: str
+    tags: list[str] = []
     summary_link: str | None
+
+    @field_validator('tags', mode='before')
+    def parse_tags(cls, v):
+        if isinstance(v, str):
+            # Handle CSV string input
+            return [tag.strip() for tag in v.split(',') if tag.strip()]
+        return v
 
 def get_db_connection():
     """Create and return a database connection"""
@@ -44,7 +52,8 @@ def initialize_database():
             published_to VARCHAR(255),
             time_published TIMESTAMP,
             sharer VARCHAR(255),
-            summary_link TEXT
+            summary_link TEXT,
+            tags TEXT
         );
         """
         cursor.execute(create_table_query)
@@ -70,7 +79,18 @@ def get_all_metadata():
         cursor = conn.cursor()
         cursor.execute("SELECT * FROM metadata;")
         rows = cursor.fetchall()
-        return [MetaData(**row) for row in rows]
+        
+        # Convert tags from CSV string back to list
+        result = []
+        for row in rows:
+            row_dict = dict(row)
+            if row_dict['tags']:
+                row_dict['tags'] = [tag.strip() for tag in row_dict['tags'].split(',')]
+            else:
+                row_dict['tags'] = []
+            result.append(MetaData(**row_dict))
+        
+        return result
         
     except psycopg2.Error as e:
         print(f"Error retrieving metadata: {e}")
@@ -78,7 +98,7 @@ def get_all_metadata():
     finally:
         cursor.close()
         conn.close()
-        
+
 def save_meta_data(metadata: MetaData):
     """Save metadata to the database"""
     conn = get_db_connection()
@@ -88,15 +108,19 @@ def save_meta_data(metadata: MetaData):
     try:
         cursor = conn.cursor()
         
+        # Convert tags list to CSV string for storage
+        tags_csv = ','.join(metadata.tags) if metadata.tags else None
+        
         # Insert metadata
         insert_query = """
-        INSERT INTO metadata (uuid, url, published_to, time_published, sharer, summary_link)
-        VALUES (%s, %s, %s, %s, %s, %s)
+        INSERT INTO metadata (uuid, url, published_to, time_published, sharer, tags, summary_link)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         ON CONFLICT (uuid) DO UPDATE SET
             url = EXCLUDED.url,
             published_to = EXCLUDED.published_to,
             time_published = EXCLUDED.time_published,
             sharer = EXCLUDED.sharer,
+            tags = EXCLUDED.tags,
             summary_link = EXCLUDED.summary_link;
         """
         
@@ -106,6 +130,7 @@ def save_meta_data(metadata: MetaData):
             metadata.published_to,
             metadata.time_published,
             metadata.sharer,
+            tags_csv,
             metadata.summary_link
         ))
         
