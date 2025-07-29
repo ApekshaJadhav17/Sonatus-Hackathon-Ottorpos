@@ -1,14 +1,81 @@
 import datetime
+import psycopg2
+from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel
 
 class MetaData(BaseModel):
-    uuid:str
+    uuid: str
     url: str
     published_to: str
-    time_published: datetime
+    time_published: datetime.datetime
     sharer: str
     summary_link: str | None
 
+def get_db_connection():
+    """Create and return a database connection"""
+    try:
+        conn = psycopg2.connect(
+            host="localhost",
+            database="ottorpus",  # You may need to change this to your actual database name
+            user="postgres",      # You may need to change this to your actual username
+            password="password",
+            cursor_factory=RealDictCursor
+        )
+        return conn
+    except psycopg2.Error as e:
+        print(f"Error connecting to database: {e}")
+        return None
 
 def save_meta_data(metadata: MetaData):
-    # write this to the database
+    """Save metadata to the database"""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    try:
+        cursor = conn.cursor()
+        
+        # Create table if it doesn't exist
+        create_table_query = """
+        CREATE TABLE IF NOT EXISTS metadata (
+            uuid VARCHAR(255) PRIMARY KEY,
+            url TEXT NOT NULL,
+            published_to VARCHAR(255),
+            time_published TIMESTAMP,
+            sharer VARCHAR(255),
+            summary_link TEXT
+        );
+        """
+        cursor.execute(create_table_query)
+        
+        # Insert metadata
+        insert_query = """
+        INSERT INTO metadata (uuid, url, published_to, time_published, sharer, summary_link)
+        VALUES (%s, %s, %s, %s, %s, %s)
+        ON CONFLICT (uuid) DO UPDATE SET
+            url = EXCLUDED.url,
+            published_to = EXCLUDED.published_to,
+            time_published = EXCLUDED.time_published,
+            sharer = EXCLUDED.sharer,
+            summary_link = EXCLUDED.summary_link;
+        """
+        
+        cursor.execute(insert_query, (
+            metadata.uuid,
+            metadata.url,
+            metadata.published_to,
+            metadata.time_published,
+            metadata.sharer,
+            metadata.summary_link
+        ))
+        
+        conn.commit()
+        print(f"Successfully saved metadata for UUID: {metadata.uuid}")
+        return True
+        
+    except psycopg2.Error as e:
+        print(f"Error saving metadata: {e}")
+        conn.rollback()
+        return False
+    finally:
+        cursor.close()
+        conn.close()
