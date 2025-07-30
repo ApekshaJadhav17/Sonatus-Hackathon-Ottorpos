@@ -99,16 +99,16 @@ def initialize_database():
         cursor.execute(create_avg_table_query)
 
 
-        # # ========================== AVERAGE EMBEDDING SIMILARITY PAIR TABLE ===========================
-        # create_avg_similarity_pair_table_query = """
-        # CREATE TABLE IF NOT EXISTS average_embedding_similarity_pairs (
-        #     link_id_1 VARCHAR(255) NOT NULL,
-        #     link_id_2 VARCHAR(255) NOT NULL,
-        #     similarity_score VECTOR NOT NULL, 
-        #     PRIMARY KEY (link_id_1, link_id_2)
-        # );
-        # """
-        # cursor.execute(create_avg_similarity_pair_table_query)
+        # ========================== AVERAGE EMBEDDING SIMILARITY PAIR TABLE ===========================
+        create_avg_similarity_pair_table_query = """
+        CREATE TABLE IF NOT EXISTS average_embedding_similarity_pairs (
+            link_id_1 VARCHAR(255) NOT NULL,
+            link_id_2 VARCHAR(255) NOT NULL,
+            similarity_score FLOAT NOT NULL, 
+            PRIMARY KEY (link_id_1, link_id_2)
+        );
+        """
+        cursor.execute(create_avg_similarity_pair_table_query)
 
         
         
@@ -515,6 +515,135 @@ def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
         print(f"Error saving embeddings to database: {e}")
         conn.rollback()
         return False
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def calculate_all_pairwise_embedding_closeness() -> list[AverageEmbeddingSimilarityPair]:
+    """
+    Calculates the cosine similarity for all possible unique pairs of link_ids
+    based on their average_embeddings and saves the results to the
+    average_embedding_similarity_pairs table.
+
+    Returns:
+        A list of AverageEmbeddingSimilarityPair objects that were calculated and saved.
+    """
+    print("=============================================================")
+    print("Starting to calculate all pairwise embedding closeness scores.")
+    conn = get_db_connection()
+    if not conn:
+        print("Failed to connect to database for pairwise closeness calculation.")
+        return []
+
+    calculated_similarities: list[AverageEmbeddingSimilarityPair] = []
+    cursor = None
+
+    try:
+        cursor = conn.cursor()
+
+        # 1. Retrieve all link_ids and their average embeddings
+        # We fetch all data once to avoid repeated database hits in the loop.
+        cursor.execute("SELECT link_id, avg_embeddings FROM average_embeddings ORDER BY link_id;")
+        all_embeddings_rows = cursor.fetchall()
+
+        if not all_embeddings_rows:
+            print("No average embeddings found in the database to compare.")
+            return []
+
+        # Convert RealDictRow to a more easily iterable list of tuples
+        # Ensure embeddings are in a format suitable for pgvector adapter (list of floats or numpy array)
+        embeddings_data = []
+        for row in all_embeddings_rows:
+            # The 'avg_embeddings' from RealDictRow should already be a list/numpy array
+            # if register_vector(conn) is working correctly.
+            embeddings_data.append((row['link_id'], row['avg_embeddings']))
+
+        num_links = len(embeddings_data)
+        print(f"Found {num_links} average embeddings. Calculating {num_links * (num_links - 1) // 2} unique pairs.")
+
+        insert_similarity_query = """
+        INSERT INTO average_embedding_similarity_pairs (link_id_1, link_id_2, similarity_score)
+        VALUES (%s, %s, %s)
+        ON CONFLICT (link_id_1, link_id_2) DO UPDATE SET
+            similarity_score = EXCLUDED.similarity_score;
+        """
+        
+        values_to_insert = []
+
+        # 2. Iterate through all unique pairs to calculate and prepare scores
+        for i in range(num_links):
+            link_id_a, embedding_a = embeddings_data[i]
+            for j in range(i + 1, num_links):
+                link_id_b, embedding_b = embeddings_data[j]
+
+                # Explicitly cast parameters to VECTOR(384)
+                # This tells PostgreSQL exactly what type the anonymous literals are
+                cursor.execute("SELECT (1 - (%s::VECTOR(384) <=> %s::VECTOR(384))) AS similarity;", (embedding_a, embedding_b))
+                score_row = cursor.fetchone()
+                score = score_row['similarity']
+
+                # Ensure consistent order for composite primary key (link_id_1 always smaller than link_id_2)
+                if link_id_a < link_id_b:
+                    id1, id2 = link_id_a, link_id_b
+                else:
+                    id1, id2 = link_id_b, link_id_a
+
+                similarity_obj = AverageEmbeddingSimilarityPair(
+                    link_id_1=id1,
+                    link_id_2=id2,
+                    similarity_score=score
+                )
+                calculated_similarities.append(similarity_obj)
+                values_to_insert.append((id1, id2, score))
+
+                # Optional: print progress for large runs
+                # if len(values_to_insert) % 100 == 0:
+                #     print(f"  Processed {len(values_to_insert)} pairs...")
+
+        # 3. Perform bulk upsert
+        if values_to_insert:
+            cursor.executemany(insert_similarity_query, values_to_insert)
+            conn.commit()
+            print(f"Successfully calculated and saved {len(values_to_insert)} pairwise closeness scores.")
+        else:
+            print("No pairs to insert/update.")
+
+        return calculated_similarities
+
+    except Exception as e:
+        print(f"Error calculating all pairwise closeness: {e}")
+        if conn:
+            conn.rollback()
+        return []
+    finally:
+        if cursor:
+            cursor.close()
+        if conn:
+            conn.close()
+
+def get_average_embedding_similarity_pairs():
+    """
+    Retrieve all average embedding similarity pairs from the database.
+    
+    Returns:
+        A list of AverageEmbeddingSimilarityPair objects.
+    """
+    conn = get_db_connection()
+    if not conn:
+        print("Failed to connect to database for retrieving similarity pairs.")
+        return []
+
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT link_id_1, link_id_2, similarity_score FROM average_embedding_similarity_pairs;")
+        rows = cursor.fetchall()
+
+        return [AverageEmbeddingSimilarityPair(**row) for row in rows]
+
+    except psycopg2.Error as e:
+        print(f"Error retrieving average embedding similarity pairs: {e}")
+        return []
     finally:
         cursor.close()
         conn.close()

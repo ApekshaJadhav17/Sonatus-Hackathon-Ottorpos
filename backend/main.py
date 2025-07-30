@@ -48,6 +48,19 @@ def get_similar_links(link_id: str):
     similar_links = get_similar_links_by_cosine_similarity(link_id)
     return similar_links
 
+@app.get("/pairwise_closeness")
+def get_all_pairwise_closeness():
+    """
+    Get all pairwise closeness scores.
+    """
+    pairwise_closeness = get_average_embedding_similarity_pairs()
+    return pairwise_closeness
+
+@app.get("/force_recalculate")
+def force_recalculate():
+    calculate_all_pairwise_embedding_closeness()
+    return {"message": "Pairwise closeness recalculated."}
+
 # POST endpoint
 @app.post("/upload")
 async def create_item(userRequest: UserRequest, background_tasks: BackgroundTasks):
