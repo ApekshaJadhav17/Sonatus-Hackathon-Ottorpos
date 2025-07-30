@@ -38,9 +38,9 @@ def process_link(metadata: MetaData):
     cleaned_transcript = summarize_text(text, model="gemini")
 
     # get embeddings
-    # embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
+    embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
 
-    # save_embeddings_to_db(embeddings)
+    save_embeddings_to_db(embeddings)
 
     update_metadata(metadata.link_id, {
         "title": title,
