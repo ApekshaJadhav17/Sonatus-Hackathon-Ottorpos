@@ -6,6 +6,8 @@ import requests
 from backend.model.db import MetaData, save_embeddings_to_db, update_metadata
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
+from backend.services.GoogleService import *
+
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -31,22 +33,27 @@ def process_link(metadata: MetaData):
         title, text = transcribe_youtube_video(metadata.url)
     else:
         title, text = scrape_link(metadata.url)
-        print(f"Scraped title: {title}")
 
     # summmarise text
     cleaned_transcript = summarize_text(text, model="gemini")
 
     # get embeddings
-    embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
+    # embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
 
-    save_embeddings_to_db(embeddings)
+    # save_embeddings_to_db(embeddings)
 
     update_metadata(metadata.link_id, {
         "title": title,
     })
 
-    #update original metadata with title and summary link
+    # create a google document with the summary and get the link
+    google_doc_link = create_google_doc_summary(title, cleaned_transcript)
+    
+    update_metadata(metadata.link_id, {
+        "summary_link": google_doc_link
+    })
 
+    #update original metadata with title and summary link
 
     with open("summary.txt", "w", encoding="utf-8") as f:
         f.write(cleaned_transcript)

@@ -52,6 +52,7 @@ def get_similar_links(link_id: str):
 @app.post("/upload")
 async def create_item(userRequest: UserRequest, background_tasks: BackgroundTasks):
     # save metadata
+    # TODO: Scrape title somehow
     metadata = MetaData(
         link_id=str(uuid.uuid4()),
         url=userRequest.link,
