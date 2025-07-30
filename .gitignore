@@ -4,3 +4,6 @@
 *.txt
 *.json
 *.pickle
+*.zip
+venv/
+venv\
