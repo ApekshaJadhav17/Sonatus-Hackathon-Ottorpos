@@ -1,10 +1,13 @@
 import { Link, Users, Activity, TrendingUp, Calendar } from "lucide-react";
+import { useNavigate } from "react-router-dom";
 
 const Dashboard = () => {
+  const navigate = useNavigate();
+
   // Mock data - will be replaced with API calls
   const stats = {
     totalLinks: 1087,
-    processedLinks: 983,
+    visitedLinks: 983,
     pendingLinks: 104,
     channels: 12,
   };
@@ -16,7 +19,6 @@ const Dashboard = () => {
       title: "React Best Practices 2024",
       channel: "#coding",
       author: "John Doe",
-      status: "processed",
       createdAt: "2 hours ago",
       type: "video",
     },
@@ -26,7 +28,6 @@ const Dashboard = () => {
       title: "React Repository",
       channel: "#resources",
       author: "Jane Smith",
-      status: "processing",
       createdAt: "5 hours ago",
       type: "repository",
     },
@@ -36,7 +37,6 @@ const Dashboard = () => {
       title: "Next.js Documentation",
       channel: "#docs",
       author: "Mike Johnson",
-      status: "processed",
       createdAt: "1 day ago",
       type: "documentation",
     },
@@ -44,38 +44,42 @@ const Dashboard = () => {
 
   const quickActions = [
     {
-      title: "Create a collector policy",
+      title: "Browse all links",
       description:
-        "Select from different trigger conditions and data capture types to create your own data collection policy.",
-      action: "Create policy",
-      icon: Activity,
-    },
-    {
-      title: "Add new channel",
-      description:
-        "Connect a new Slack channel to start collecting and organizing links.",
-      action: "Add channel",
-      icon: Users,
+        "View and manage all your collected links in one organized place.",
+      action: "Browse all links",
+      icon: Link,
     },
     {
       title: "View analytics",
       description:
-        "Analyze link sharing patterns and content engagement across your organization.",
+        "See visual maps of how your links connect and relate to each other.",
       action: "View analytics",
       icon: TrendingUp,
     },
+    {
+      title: "Export links",
+      description:
+        "Download your collected links as CSV or share them with your team.",
+      action: "Export data",
+      icon: Activity,
+    },
   ];
 
-  const getStatusColor = (status: string) => {
-    switch (status) {
-      case "processed":
-        return "text-green-400 bg-green-400/10";
-      case "processing":
-        return "text-yellow-400 bg-yellow-400/10";
-      case "failed":
-        return "text-red-400 bg-red-400/10";
+  const handleQuickAction = (actionTitle: string) => {
+    switch (actionTitle) {
+      case "View analytics":
+        navigate("/analytics");
+        break;
+      case "Browse all links":
+        navigate("/links");
+        break;
+      case "Add new channel":
+        // Add navigation when channel page is ready
+        console.log("Navigate to add channel");
+        break;
       default:
-        return "text-gray-400 bg-gray-400/10";
+        break;
     }
   };
 
@@ -132,8 +136,8 @@ const Dashboard = () => {
           <div className="stat-card">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <p className="metric-label">Processed links</p>
-                <p className="metric-value">{stats.processedLinks}</p>
+                <p className="metric-label">Visitied links</p>
+                <p className="metric-value">{stats.visitedLinks}</p>
               </div>
               <div className="w-12 h-12 bg-green-600/20 rounded-lg flex items-center justify-center">
                 <Activity className="w-6 h-6 text-green-400" />
@@ -188,7 +192,10 @@ const Dashboard = () => {
                     <p className="text-sm text-dark-text-secondary mb-4">
                       {action.description}
                     </p>
-                    <button className="btn-primary text-sm">
+                    <button
+                      className="btn-primary text-sm"
+                      onClick={() => handleQuickAction(action.title)}
+                    >
                       {action.action}
                     </button>
                   </div>
@@ -205,7 +212,10 @@ const Dashboard = () => {
           <h2 className="text-lg font-semibold text-dark-text-primary">
             Recent links
           </h2>
-          <button className="text-primary-400 hover:text-primary-300 text-sm font-medium">
+          <button
+            className="text-primary-400 hover:text-primary-300 text-sm font-medium"
+            onClick={() => navigate("/links")}
+          >
             View all links →
           </button>
         </div>
@@ -223,9 +233,7 @@ const Dashboard = () => {
                   <th className="text-left py-3 px-4 font-medium text-dark-text-secondary text-sm">
                     Author
                   </th>
-                  <th className="text-left py-3 px-4 font-medium text-dark-text-secondary text-sm">
-                    Status
-                  </th>
+
                   <th className="text-left py-3 px-4 font-medium text-dark-text-secondary text-sm">
                     Created
                   </th>
@@ -262,15 +270,7 @@ const Dashboard = () => {
                         {link.author}
                       </span>
                     </td>
-                    <td className="py-3 px-4">
-                      <span
-                        className={`inline-flex px-2 py-1 text-xs font-medium rounded-full ${getStatusColor(
-                          link.status
-                        )}`}
-                      >
-                        {link.status}
-                      </span>
-                    </td>
+
                     <td className="py-3 px-4">
                       <span className="text-sm text-dark-text-secondary">
                         {link.createdAt}

@@ -183,6 +183,14 @@ const Analytics: React.FC = () => {
       .append("g")
       .attr("transform", `translate(${margin.left},${margin.top})`);
 
+    // Reset all node positions before applying new layout
+    filteredData.nodes.forEach((node) => {
+      node.x = undefined;
+      node.y = undefined;
+      node.fx = undefined;
+      node.fy = undefined;
+    });
+
     // Create scales for link thickness and node size
     const linkScale = d3
       .scaleLinear()
@@ -261,15 +269,19 @@ const Analytics: React.FC = () => {
         );
     } else if (layoutType === "circular") {
       const angleStep = (2 * Math.PI) / filteredData.nodes.length;
-      const radius = Math.min(width, height) / 3;
+      const radius =
+        Math.min(
+          width - margin.left - margin.right,
+          height - margin.top - margin.bottom
+        ) / 3;
+      const centerX = (width - margin.left - margin.right) / 2;
+      const centerY = (height - margin.top - margin.bottom) / 2;
+
       filteredData.nodes.forEach((node, i) => {
-        node.fx =
-          (width - margin.left - margin.right) / 2 +
-          radius * Math.cos(i * angleStep);
-        node.fy =
-          (height - margin.top - margin.bottom) / 2 +
-          radius * Math.sin(i * angleStep);
+        node.fx = centerX + radius * Math.cos(i * angleStep);
+        node.fy = centerY + radius * Math.sin(i * angleStep);
       });
+
       simulation = d3
         .forceSimulation<LinkNode>(filteredData.nodes)
         .force(
@@ -277,10 +289,49 @@ const Analytics: React.FC = () => {
           d3
             .forceLink<LinkNode, LinkConnection>(filteredData.links)
             .id((d: LinkNode) => d.id)
+            .distance(50)
+            .strength(0.1)
         )
-        .alphaDecay(0.1);
+        .alphaDecay(0.3)
+        .alpha(0.3);
     } else {
-      // hierarchical
+      // hierarchical - arrange in levels based on connections
+      const nodeConnections = new Map();
+      filteredData.nodes.forEach((node) => {
+        const connections = filteredData.links.filter(
+          (link) =>
+            (typeof link.source === "string" ? link.source : link.source.id) ===
+              node.id ||
+            (typeof link.target === "string" ? link.target : link.target.id) ===
+              node.id
+        ).length;
+        nodeConnections.set(node.id, connections);
+      });
+
+      // Sort nodes by connection count (most connected at top)
+      const sortedNodes = [...filteredData.nodes].sort(
+        (a, b) =>
+          (nodeConnections.get(b.id) || 0) - (nodeConnections.get(a.id) || 0)
+      );
+
+      const levels = 3;
+      const nodesPerLevel = Math.ceil(sortedNodes.length / levels);
+
+      sortedNodes.forEach((node, i) => {
+        const level = Math.floor(i / nodesPerLevel);
+        const positionInLevel = i % nodesPerLevel;
+        const levelWidth = Math.min(
+          nodesPerLevel,
+          sortedNodes.length - level * nodesPerLevel
+        );
+
+        node.fx =
+          ((width - margin.left - margin.right) * (positionInLevel + 1)) /
+          (levelWidth + 1);
+        node.fy =
+          ((height - margin.top - margin.bottom) * (level + 1)) / (levels + 1);
+      });
+
       simulation = d3
         .forceSimulation<LinkNode>(filteredData.nodes)
         .force(
@@ -288,10 +339,12 @@ const Analytics: React.FC = () => {
           d3
             .forceLink<LinkNode, LinkConnection>(filteredData.links)
             .id((d: LinkNode) => d.id)
+            .distance(80)
+            .strength(0.1)
         )
-        .force("charge", d3.forceManyBody().strength(-200))
-        .force("y", d3.forceY().strength(0.3))
-        .force("x", d3.forceX().strength(0.1));
+        .force("collision", d3.forceCollide().radius(30))
+        .alphaDecay(0.3)
+        .alpha(0.3);
     }
 
     // Create links
@@ -450,7 +503,11 @@ const Analytics: React.FC = () => {
       })
       .on("end", function (event: any, d: any) {
         if (!event.active) simulation.alphaTarget(0);
-        if (layoutType === "force") {
+        // Only allow free movement in force layout
+        if (layoutType !== "force") {
+          d.fx = d.x;
+          d.fy = d.y;
+        } else {
           d.fx = null;
           d.fy = null;
         }
@@ -540,8 +597,27 @@ const Analytics: React.FC = () => {
               placeholder="Search by title, author, or channel..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 placeholder-gray-500"
             />
+          </div>
+
+          <div className="min-w-[150px]">
+            <label className="block text-sm font-medium text-gray-700 mb-1">
+              Layout
+            </label>
+            <select
+              value={layoutType}
+              onChange={(e) =>
+                setLayoutType(
+                  e.target.value as "force" | "circular" | "hierarchical"
+                )
+              }
+              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 text-gray-900 bg-white"
+            >
+              <option value="force">Force-Directed</option>
+              <option value="circular">Circular</option>
+              <option value="hierarchical">Hierarchical</option>
+            </select>
           </div>
 
           <div className="min-w-[180px]">
@@ -560,34 +636,6 @@ const Analytics: React.FC = () => {
             <span className="text-sm text-gray-600">
               {(minScore * 100).toFixed(0)}%
             </span>
-          </div>
-
-          <div className="min-w-[150px]">
-            <label className="block text-sm font-medium text-gray-700 mb-1">
-              Layout
-            </label>
-            <select
-              value={layoutType}
-              onChange={(e) =>
-                setLayoutType(
-                  e.target.value as "force" | "circular" | "hierarchical"
-                )
-              }
-              className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="force">Force-Directed</option>
-              <option value="circular">Circular</option>
-              <option value="hierarchical">Hierarchical</option>
-            </select>
-          </div>
-
-          <div className="flex items-end">
-            <button
-              onClick={resetView}
-              className="px-4 py-2 bg-gray-500 text-white rounded-md hover:bg-gray-600 transition-colors"
-            >
-              Reset View
-            </button>
           </div>
         </div>
 
