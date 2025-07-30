@@ -1,4 +1,9 @@
 *.pyc
-venv/
-ngrok/
+*.exe
+*.env
+*.txt
+*.json
+*.pickle
 *.zip
+venv/
+venv\
