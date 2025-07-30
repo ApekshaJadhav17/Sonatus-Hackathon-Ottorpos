@@ -1,3 +1,4 @@
+import json
 import time
 import re
 import os
@@ -8,10 +9,79 @@ from backend.services.WebScraperService import transcribe_youtube_video, scrape_
 from backend.services.EmbeddingsService import get_embeddings
 from backend.services.GoogleService import *
 
+
 from dotenv import load_dotenv
 
 load_dotenv()
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
+SLACK_WEB_HOOK = os.getenv('SLACK_WEB_HOOK')
+
+
+
+def slack_notify_channel(metadata: MetaData):
+    """
+    Send a formatted notification to Slack channel with the specified format:
+    Title: <title> & original link
+    Tags: 
+    Summary: 
+    Shared by <user> on Date
+    """
+    if not SLACK_WEB_HOOK:
+        print("No Slack webhook URL configured")
+        return False
+    
+    try:
+        # Format timestamp
+        formatted_date = metadata.time_published.strftime("%B %d, %Y")
+        
+        # Format tags
+        tags_formatted = ", ".join([f"#{tag}" for tag in metadata.tags]) if metadata.tags else "None"
+        
+        # Create the message text - clean format without line breaks in the middle
+        if metadata.summary_link:
+            text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* <{metadata.summary_link}|View Full Summary>"
+        else:
+            text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* Processing..."
+        
+        # Create the message
+        message = {
+            "blocks": [
+                {
+                    "type": "section",
+                    "text": {
+                        "type": "mrkdwn",
+                        "text": text_content
+                    }
+                },
+                {
+                    "type": "context",
+                    "elements": [
+                        {
+                            "type": "mrkdwn",
+                            "text": f"👤 Shared by <@{metadata.sharer}> on {formatted_date}"
+                        }
+                    ]
+                }
+            ]
+        }
+        
+        # Send to Slack
+        response = requests.post(
+            SLACK_WEB_HOOK,
+            data=json.dumps(message),
+            headers={'Content-Type': 'application/json'}
+        )
+        
+        if response.status_code == 200:
+            print(f"✅ Successfully sent Slack notification for {metadata.link_id}")
+            return True
+        else:
+            print(f"❌ Failed to send Slack notification: {response.status_code} - {response.text}")
+            return False
+            
+    except Exception as e:
+        print(f"❌ Error sending Slack notification: {e}")
+        return False
 
 
 def process_link(metadata: MetaData):
@@ -42,9 +112,19 @@ def process_link(metadata: MetaData):
         "summary_link": google_doc_link
     })
 
+    metadata.summary_link = google_doc_link
+    metadata.title = title
+
     print(f"Done processing link: {metadata.url}")
 
     calculate_all_pairwise_embedding_closeness()
+
+    # Notify Slack channel
+    slack_notify_channel(metadata)
+
+
+
+    # call a webhook for the slackbot that will forward it 
 
 
 def summarize_text(text: str, model: str = "gemini") -> tuple[str, str]:
