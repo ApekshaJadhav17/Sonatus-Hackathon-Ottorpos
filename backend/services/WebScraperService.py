@@ -8,6 +8,9 @@ import re
 from bs4 import BeautifulSoup
 from youtube_transcript_api import YouTubeTranscriptApi
 
+def _handle_arxiv_link(link: str) -> str:
+    pass
+
 def _get_video_id(link: str) -> str:
     """
     Extracts the YouTube video ID from various possible URL formats.
