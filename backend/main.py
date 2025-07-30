@@ -40,6 +40,14 @@ def get_all_links():
     metadatas = get_all_metadata()
     return metadatas
 
+@app.get("/similar/{link_id}")
+def get_similar_links(link_id: str):
+    """
+    Get similar links based on the provided link_id.
+    """
+    similar_links = get_similar_links_with_metadata(link_id)
+    return similar_links
+
 # POST endpoint
 @app.post("/upload")
 async def create_item(userRequest: UserRequest, background_tasks: BackgroundTasks):

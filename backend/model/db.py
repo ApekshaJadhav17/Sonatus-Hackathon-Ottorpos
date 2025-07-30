@@ -2,6 +2,7 @@ import datetime
 import psycopg2
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, field_validator
+import numpy as np
 
 from backend.services.EmbeddingsService import EmbeddingsInfo
 
@@ -162,7 +163,145 @@ def save_meta_data(metadata: MetaData):
         cursor.close()
         conn.close()
 
+def get_similar_links(link_id: str, n: int = 5) -> list[tuple[str, float]]:
+    """
+    Find n most similar distinct link_ids based on embeddings using cosine similarity
+    Returns list of (link_id, avg_similarity_score) tuples
+    """
+    conn = get_db_connection()
+    if not conn:
+        print("Failed to connect to database")
+        return []
+    
+    try:
+        cursor = conn.cursor()
+        
+        # Get all embeddings for the source link_id
+        source_query = """
+        SELECT embeddings FROM embeddings 
+        WHERE link_id = %s
+        """
+        cursor.execute(source_query, (link_id,))
+        source_embeddings = cursor.fetchall()
+        
+        if not source_embeddings:
+            print(f"No embeddings found for link_id: {link_id}")
+            return []
+        
+        # Calculate average embedding for the source link
+        source_vectors = np.array([row['embeddings'] for row in source_embeddings])
+        avg_source_embedding = np.mean(source_vectors, axis=0).tolist()
+        
+        # Get all embeddings grouped by link_id (excluding the source link_id)
+        all_embeddings_query = """
+        SELECT link_id, embeddings FROM embeddings 
+        WHERE link_id != %s
+        """
+        cursor.execute(all_embeddings_query, (link_id,))
+        all_embeddings = cursor.fetchall()
+        
+        if not all_embeddings:
+            print("No other embeddings found for comparison")
+            return []
+        
+        # Group embeddings by link_id and calculate similarities
+        link_embeddings = {}
+        for row in all_embeddings:
+            link_id_key = row['link_id']
+            if link_id_key not in link_embeddings:
+                link_embeddings[link_id_key] = []
+            link_embeddings[link_id_key].append(row['embeddings'])
+        
+        # Calculate average similarity for each link_id
+        similarities = []
+        for target_link_id, embeddings_list in link_embeddings.items():
+            # Calculate average embedding for this link_id
+            target_vectors = np.array(embeddings_list)
+            avg_target_embedding = np.mean(target_vectors, axis=0)
+            
+            # Calculate cosine similarity
+            source_norm = np.linalg.norm(avg_source_embedding)
+            target_norm = np.linalg.norm(avg_target_embedding)
+            
+            if source_norm == 0 or target_norm == 0:
+                similarity = 0.0
+            else:
+                cosine_similarity = np.dot(avg_source_embedding, avg_target_embedding) / (source_norm * target_norm)
+                similarity = float(cosine_similarity)
+            
+            similarities.append((target_link_id, similarity))
+        
+        # Sort by similarity (descending) and limit results
+        similarities.sort(key=lambda x: x[1], reverse=True)
+        similar_links = similarities[:n]
+        
+        print(f"Found {len(similar_links)} similar distinct link_ids for {link_id}")
+        return similar_links
+        
+    except psycopg2.Error as e:
+        print(f"Error finding similar links: {e}")
+        return []
+    finally:
+        cursor.close()
+        conn.close()
 
+
+def get_similar_links_with_metadata(link_id: str, n: int = 5) -> list[dict]:
+    """
+    Find n most similar distinct link_ids and return with their metadata
+    Returns list of dictionaries with metadata and similarity scores
+    """
+    similar_links = get_similar_links(link_id, n)
+    
+    if not similar_links:
+        return []
+    
+    conn = get_db_connection()
+    if not conn:
+        print("Failed to connect to database")
+        return []
+    
+    try:
+        cursor = conn.cursor()
+        
+        # Get metadata for the similar link_ids
+        link_ids = [link[0] for link in similar_links]
+        similarity_dict = {link[0]: link[1] for link in similar_links}
+        
+        placeholders = ','.join(['%s'] * len(link_ids))
+        metadata_query = f"""
+        SELECT * FROM metadata 
+        WHERE link_id IN ({placeholders})
+        """
+        
+        cursor.execute(metadata_query, link_ids)
+        metadata_rows = cursor.fetchall()
+        
+        results = []
+        for row in metadata_rows:
+            result = {
+                'link_id': row['link_id'],
+                'url': row['url'],
+                'published_to': row['published_to'],
+                'time_published': row['time_published'],
+                'sharer': row['sharer'],
+                'tags': [tag.strip() for tag in row['tags'].split(',')] if row['tags'] else [],
+                'summary_link': row['summary_link'],
+                'similarity_score': similarity_dict[row['link_id']]
+            }
+            results.append(result)
+        
+        # Sort by similarity score (descending)
+        results.sort(key=lambda x: x['similarity_score'], reverse=True)
+        
+        return results
+        
+    except psycopg2.Error as e:
+        print(f"Error getting similar links with metadata: {e}")
+        return []
+    finally:
+        cursor.close()
+        conn.close()
 
 def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
     """Save embeddings to database"""
