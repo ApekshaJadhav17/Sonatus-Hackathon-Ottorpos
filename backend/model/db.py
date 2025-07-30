@@ -191,6 +191,36 @@ def update_metadata(link_id: str, info: dict):
         cursor.close()
         conn.close()
 
+def get_metadata_by_id(link_id: str) -> MetaData | None:
+    """Retrieve metadata for a specific link_id"""
+    conn = get_db_connection()
+    if not conn:
+        return None
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM metadata WHERE link_id = %s;", (link_id,))
+        row = cursor.fetchone()
+        
+        if not row:
+            return None
+            
+        # Convert tags from CSV string back to list
+        row_dict = dict(row)
+        if row_dict['tags']:
+            row_dict['tags'] = [tag.strip() for tag in row_dict['tags'].split(',')]
+        else:
+            row_dict['tags'] = []
+            
+        return MetaData(**row_dict)
+        
+    except psycopg2.Error as e:
+        print(f"Error retrieving metadata for link_id {link_id}: {e}")
+        return None
+    finally:
+        cursor.close()
+        conn.close()
+
 def get_all_metadata():
     """Retrieve all metadata from the database"""
     conn = get_db_connection()

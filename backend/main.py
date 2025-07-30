@@ -1,4 +1,5 @@
 import datetime
+from typing import Optional
 from fastapi import FastAPI, Request, BackgroundTasks
 from pydantic import BaseModel
 from contextlib import asynccontextmanager
@@ -35,10 +36,14 @@ def read_root():
     return {"message": "Welcome to the FastAPI app!"}
 
 @app.get("/links")
-def get_all_links():
+def get_all_links(link_id: Optional[str] = None):
     # 
-    metadatas = get_all_metadata()
-    return metadatas
+    if link_id:
+        metadata = get_metadata_by_id(link_id)
+        return metadata
+    else:
+        metadatas = get_all_metadata()
+        return metadatas
 
 @app.get("/similar/{link_id}")
 def get_similar_links(link_id: str):
