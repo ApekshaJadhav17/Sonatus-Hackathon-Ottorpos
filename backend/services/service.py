@@ -3,7 +3,7 @@ import re
 import os
 import requests
 
-from backend.model.db import MetaData
+from backend.model.db import MetaData, save_embeddings_to_db
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
 from dotenv import load_dotenv
@@ -37,15 +37,14 @@ def process_link(metadata: MetaData):
 
 
     # get embeddings
-    embeddings = get_embeddings(summary, model="gemini")
+    embeddings = get_embeddings(summary, metadata.tags, model="gemini")
 
-    # save embeddings to database
-    
+    save_embeddings_to_db(embeddings)
 
     with open("summary.txt", "w", encoding="utf-8") as f:
         f.write(summary)
 
-    print(f"Starting to process link link: {metadata.url}")
+    print(f"Done processing link: {metadata.url}")
 
 def summarize_text(text:str, model:str = "gemini"):
     if model == "gemini":

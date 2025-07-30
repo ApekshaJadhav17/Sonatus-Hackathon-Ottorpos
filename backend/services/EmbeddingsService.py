@@ -10,7 +10,7 @@ MODEL = SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')
 class EmbeddingsInfo(BaseModel):
     uuid: str
     embeddings: list[float]
-    tags: list[str]
+    tag: str
     paragraph: str
 
 def get_embeddings(text:str,tags:list[str], model:str)->list[EmbeddingsInfo]:
@@ -23,13 +23,13 @@ def get_embeddings(text:str,tags:list[str], model:str)->list[EmbeddingsInfo]:
     paragraphs = [p.strip() for p in re.split(r'\n+', text) if p.strip()]
 
     for paragraph in paragraphs:
-        embeddings_info = _chunk_and_emb(paragraph, tags, model)
+        embeddings_info = _chunk_and_emb(paragraph, tags)
         if embeddings_info:
-            embeddings.append(embeddings_info)
+            embeddings.extend(embeddings_info)
 
     return embeddings
 
-def _chunk_and_emb(paragraph: str, tags:list[str], model: str)->EmbeddingsInfo:
+def _chunk_and_emb(paragraph: str, tags:list[str])->list[EmbeddingsInfo]:
     # chunk and emb a summary
     if not paragraph.strip():
         return None
@@ -37,10 +37,18 @@ def _chunk_and_emb(paragraph: str, tags:list[str], model: str)->EmbeddingsInfo:
     embeddings = MODEL.encode(paragraph)
     unique_id = str(uuid.uuid4())
 
-    return EmbeddingsInfo(
-        uuid=unique_id,
-        embeddings=embeddings.tolist(),  
-        tags=tags,
-        paragraph=paragraph
-    )
+    embedding_info_list = []
+    # goes from ai,cloud,swe to separated embeddings
+    for tag in tags:
+        if not tag.strip():
+            continue
+        new_embedding = EmbeddingsInfo(
+            uuid=unique_id,
+            embeddings=embeddings.tolist(),  # Convert numpy array to list
+            tag=tag.strip(),
+            paragraph=paragraph.strip()
+        )
+        embedding_info_list.append(new_embedding)
+
+    return embedding_info_list
 

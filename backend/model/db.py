@@ -3,6 +3,8 @@ import psycopg2
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, field_validator
 
+from backend.services.EmbeddingsService import EmbeddingsInfo
+
 class MetaData(BaseModel):
     uuid: str
     url: str
@@ -11,13 +13,6 @@ class MetaData(BaseModel):
     sharer: str
     tags: list[str] = []
     summary_link: str | None
-
-    @field_validator('tags', mode='before')
-    def parse_tags(cls, v):
-        if isinstance(v, str):
-            # Handle CSV string input
-            return [tag.strip() for tag in v.split(',') if tag.strip()]
-        return v
 
 def get_db_connection():
     """Create and return a database connection"""
@@ -61,11 +56,11 @@ def initialize_database():
         # Create embeddings table
         create_embeddings_table = """
         CREATE TABLE IF NOT EXISTS embeddings (
-            uuid VARCHAR(255) PRIMARY KEY,
+            uuid VARCHAR(255) NOT NULL,
             embeddings FLOAT8[384] NOT NULL,
-            tags TEXT[] NOT NULL,
+            tag TEXT NOT NULL,
             paragraph TEXT NOT NULL,
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            PRIMARY KEY (uuid, tag)
         );
         """
 
@@ -160,6 +155,51 @@ def save_meta_data(metadata: MetaData):
         
     except psycopg2.Error as e:
         print(f"Error saving metadata: {e}")
+        conn.rollback()
+        return False
+    finally:
+        cursor.close()
+        conn.close()
+
+
+
+def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
+    """Save embeddings to database"""
+    conn = get_db_connection()
+    if not conn:
+        print("Failed to connect to database")
+        return False
+    
+    try:
+        cursor = conn.cursor()
+        
+        for embedding_info in embeddings_list:
+            # Validate embedding dimensions
+            if len(embedding_info.embeddings) != 384:
+                print(f"Warning: Embedding has {len(embedding_info.embeddings)} dimensions, expected 384")
+                continue
+                
+            insert_query = """
+            INSERT INTO embeddings (uuid, embeddings, tag, paragraph)
+            VALUES (%s, %s, %s, %s)
+            ON CONFLICT (uuid, tag) DO UPDATE SET
+                embeddings = EXCLUDED.embeddings,
+                paragraph = EXCLUDED.paragraph;
+            """
+            
+            cursor.execute(insert_query, (
+                embedding_info.uuid,
+                embedding_info.embeddings,  # PostgreSQL will handle the array conversion
+                embedding_info.tag,
+                embedding_info.paragraph
+            ))
+        
+        conn.commit()
+        print(f"Successfully saved {len(embeddings_list)} embeddings to database")
+        return True
+        
+    except psycopg2.Error as e:
+        print(f"Error saving embeddings to database: {e}")
         conn.rollback()
         return False
     finally:
