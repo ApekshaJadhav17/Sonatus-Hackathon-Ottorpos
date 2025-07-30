@@ -1,0 +1,89 @@
+Okay, here's a structured version of the text, broken down into paragraphs to improve readability and highlight key ideas:
+
+**Introduction: The Need for Reliable AI Software**
+
+Welcome, everyone, and thank you for attending this talk. My name is Omar, and I'm a research scientist at Databricks. I initiated the DSPI project during my PhD at Stanford and have continued working on it at Databricks for the past year with our open-source DSPI team, collaborating with the broader DSP ecosystem. I'm excited to introduce DSPI 3.0, which we open-sourced earlier today. We have many DSPI contributors here from Databricks and elsewhere, and I'll be highlighting their work throughout this presentation.
+
+The core issue that DSPI addresses is the stark contrast between the relative clarity of how to train large language models (LLMs) and the continued uncertainty surrounding building reliable AI software. While we have made strides in foundational AI processing, the critical question of how to build robust applications on top of these models remains largely unanswered.
+
+**The Problem: LLMs, Prompts, and Unsustainable Development**
+
+Many of you are likely building with LLMs or working with those who do. The constant release of new and potentially groundbreaking models is both exciting and problematic. Each new model introduces unique quirks, leading to ever-lengthening prompting guides, often incomplete or subject to frequent changes by providers. This is because LLMs are primarily grown, not engineered, resulting in unpredictable behavior arising from the vast datasets they are trained on. Interactions with these models become a process of trial and error, despite the intuitive interface.
+
+Beyond the models themselves, new learning algorithms and inference strategies (such as agentic architectures and reasoning methods) are constantly emerging, each promising to unlock greater reliability in LLM application development. This constant flux creates a landscape of low-level guidance that shifts weekly, making it challenging to maintain software built with LLMs. The question arises: are developers expected to constantly adapt to these changes simply to maintain their existing applications? This approach is unsustainable.
+
+**Illustrative Example: Building an Internal Productivity App**
+
+Let's consider a practical example: developing an internal productivity app that digests employees' emails and Slack messages to help plan their week. Architecturally, LLMs seem ideal for processing email threads, extracting events and action items, and blocking focus time in calendars. However, the implementation quickly becomes complex.
+
+Defining an "event" and extracting it from LLM responses requires structuring the output, leading to prompts like, "Always format your answer following this JSON schema." Developers then resort to prompting techniques like offering incentives or urging the LLM to "take a deep breath and think step by step" to improve reliability. Managing long, complex email threads with attachments introduces serialization challenges, requiring experimentation with formats like XML. Maintaining consistency across different emails and the model outputs forces developers to incorporate techniques like defining a "persona" for the LLM (e.g., "You are Professor Einstein…"). Ultimately, developers end up with complex, unwieldy prompts.
+
+**Prompts as an Anti-Pattern: The Need for Engineering**
+
+Prompts are a fundamentally flawed canvas for programming AI systems. While they might be suitable for simple interactions, they are a poor abstraction for building modular, reliable software. Prompts entangle system design with incidental choices, forcing developers to hardcode dozens of details that are specific to a particular LLM and inference strategy. This approach leads to code that is fragile, unreliable, and difficult to maintain.
+
+The current state of LLM application development mirrors the challenges of early software development with unstructured programming techniques. Just as "goto" statements were considered harmful, prompts should be recognized as a limiting and potentially harmful pattern. The solution lies in higher-level languages and frameworks that allow developers to express their intentions (e.g., "I want the square root") while abstracting away the low-level details of machine execution. While several frameworks exist, many fail to solve the core abstraction problem and continue using prompts.
+
+**Introducing DSPI: Programming, Not Prompting, LLMs**
+
+Our goal is to make building AI systems a more rigorous engineering discipline. DSPI (Declarative Framework for Programming, not Prompting, LLMs) is a lightweight framework that aims to bring software engineering principles back to AI development. It addresses the constantly evolving lower-level layers (scaling, learning, plumbing) that underpin LLM applications.
+
+DSPI achieves this by turning language models into reliable function processors with defined input/output contracts. It provides inference strategies that encapsulate behaviors like reasoning and agentic interaction, and it automates optimization to generate prompts or fine-tune LLM weights. DSPI provides ways to define the high-level architecture of AI systems, inputs, outputs and transformations, along with optional evaluation sets to align with machine learning practices.
+
+**DSPI 3.0: Open-Source and Ready for Use**
+
+I'm pleased to announce the open-source release of DSPI 3.0 beta. You can install it now with `pip install preu dspi`. This release is the culmination of nine months of work by the DSP open-source team and contributors from various institutions. DSPI maintains stable fundamental abstractions while evolving its functionality. I want to thank the over 300 contributors, especially Chen, Delara, Christa, Isaac, Arnav, Tommo, Noah, Lakia, Michael, Hannah, Corey, Ham, and Shangen.  Prior to version 3, we've had over 100 intermediate releases and grown to over a million downloads per month and over 25,000 stars. Now, let's delve into the core concepts of DSPI and the new features in the 3.0 release.
+
+**Core Concept 1: DSPI Signatures**
+
+DSPI signatures allow developers to express the desired functionality of an LLM as a structured function definition, moving away from unstructured prompts. A signature is a Python class that defines the task in a concise, one-line description. It specifies the inputs, including their types (e.g., subject, email thread, attachments as a mapping of strings to images), and the desired outputs (e.g., a list of events, a mapping of action items to priorities). Defining an `event` class with attributes like name, location, and time completes the signature.
+
+Crucially, the signature does *not* specify the inference strategy, how to teach the LLM, or plumbing details like XML formatting. These are separate concerns. The signature defines the *what*, not the *how*. It is a timeless abstraction designed to remain stable as the underlying technology evolves.
+
+**Ecosystem Around Signatures**
+
+We built an ecosystem that allows signatures to stay the same and gives more control. Adapters exist which are lower level abstractions. They give you the ability to control and export out of DSPI the behavior of prompting, decoupled from signatures.
+We've introduced adapters, chat adapters, XML adapters, JSON adapters tuned for LLMs.
+We've universalized signatures and made them multimodal. Input can be images, audios, PDFs.
+The composition is more the way that you would expect. list of DSP images can be passed or pedantic types. Advanced types can be used to customize.
+
+**Core Concept 2: DSPI Modules**
+
+Modules are the functionalities that take a DSPI signature and implement it using a specific inference strategy. The benefit is that you can change strategies without changing the signature, just slot it in.
+
+A signature doesn't change. If I want the LLM to reason about it, I use `chain of thought with extract events`. Modules include agents, and reflection. Agents can be given tools. Multi-agents are created by passing agents to each other. Another module is Refined.
+
+Productionization, reliability, observability of modules has been improved. DSPI customers, and community including discord have been working on this. Agent bricks has plenty of DSPI magic. Knowledge assistant, information extraction and all discussed previously.
+
+**What's new in Modules**
+There's better scalability, and batch processing is possible. It is async natively, with concurrency cache. The package size is smaller.
+The developer experience is better now with streaming of structured outputs and usage tracking. MLFlow is used for saving, loading. Docs have been revamped and integration is available with lang chain. LLM's can execute code with the modules as well.
+MLflow 3.0 includes a lot of native integrations with DSPI and you can track and see the prompt.
+We collaborated with deep learning.AI for a short course on DSPI.
+
+**Core Concept 3: DSPI Optimizers**
+
+DSP optimizes are components that are programs that the program a metric and a bunch of inputs and figures out how to prompt the LLM.
+The optimizer is called Mero, and there's been thousands of Miro runs and used cases and now it automates the configuration.
+This can double the quality of the small model.
+Meta announced a prompt management tool and migration tool that relied on MERO. Amazon also announced a migration tool based on MERO. Colombia researchers announced Papion, a privacy oriented system which improved quality. Physician improve x-ray reporting by 10%.
+Lang probe benchmark brings together types of AI software and defines them in DSPI. Program you build matters, but optimizer matters. Mero was the best optimizer.
+Next prompt optimizer is DSpi.simba.
+
+**Simba**
+Key fundamental things that are new here is using reasoning. This is essential for long horizon tasks, or agentic tasks. Samples and mini batch, runs, and examples to improve. Leverages in reasoning.
+Two lines of code to swap Meo and Simba.
+It also uses feedback to tell the optimizer what went wrong. A simple GPT agent gets 47% jump to 70%.
+Mike Taylor used Simba for user simulation studies.
+
+**Weight Optimization**
+Doubling down on being able to optimize your weights. If there is a local language model or a remote LLM that has fine-tuning APIs.
+Everybody is excited about reinforcement learning but you can't apply reinforcement learning without change, but now you can. We built sister library arbor. You simply swap Meo and Simba with DSp. GRPO which is the name of the specific reinforcement learning
+It can be better than prompt optimization, and composing is what you need to do.
+
+**Recap**
+Pip installed 3.0 release. Major things is adapters and base types to give you full control and extensibility. We've been working on multimodality making signatures a universal interface. Modules are robust, productionizable. We automated a lot of stuff for Mero. We released powerful optimizers.We're investing in reinforcement learning. Updates are coming in 3.1 and 3.2
+
+**Conclusion**
+
+If you leave with one idea is that prompts are a soup. They're not a good canvas for programming. DSPI is turning back to engineering for these systems. DSP fundamentally in terms of signature abstraction has stayed the same. Thank you very much.
