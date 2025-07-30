@@ -14,10 +14,21 @@ from dotenv import load_dotenv
 
 load_dotenv()
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
-SLACK_WEB_HOOK = os.getenv('SLACK_WEB_HOOK')
+SLACK_WEB_HOOK_SOCIAL = os.getenv('SLACK_WEB_HOOK_SOCIAL')
+SLACK_WEB_HOOK_TEAM_TECH = os.getenv('SLACK_WEB_HOOK_TEAM_TECH')
 
-
-
+SLACK_CHANNEL_TO_KEYS = {
+    "social": SLACK_WEB_HOOK_SOCIAL,
+    "team-technology": SLACK_WEB_HOOK_TEAM_TECH
+}
+def _get_slack_channel_urls(published_to: str) -> list[str]:
+    
+    parsed_str = published_to.split(',')
+    urls = []
+    for i in range(len(parsed_str)):
+        urls.append(SLACK_CHANNEL_TO_KEYS.get(parsed_str[i].strip(), None))
+    return urls
+    
 def slack_notify_channel(metadata: MetaData):
     """
     Send a formatted notification to Slack channel with the specified format:
@@ -26,61 +37,72 @@ def slack_notify_channel(metadata: MetaData):
     Summary: 
     Shared by <user> on Date
     """
-    if not SLACK_WEB_HOOK:
-        print("No Slack webhook URL configured")
-        return False
+    urls = _get_slack_channel_urls(metadata.published_to)
     
-    try:
-        # Format timestamp
-        formatted_date = metadata.time_published.strftime("%B %d, %Y")
-        
-        # Format tags
-        tags_formatted = ", ".join([f"#{tag}" for tag in metadata.tags]) if metadata.tags else "None"
-        
-        # Create the message text - clean format without line breaks in the middle
-        if metadata.summary_link:
-            text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* <{metadata.summary_link}|View Full Summary>"
-        else:
-            text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* Processing..."
-        
-        # Create the message
-        message = {
-            "blocks": [
-                {
-                    "type": "section",
-                    "text": {
-                        "type": "mrkdwn",
-                        "text": text_content
-                    }
-                },
-                {
-                    "type": "context",
-                    "elements": [
-                        {
-                            "type": "mrkdwn",
-                            "text": f"👤 Shared by <@{metadata.sharer}> on {formatted_date}"
-                        }
-                    ]
+    # Format the message outside of try-except
+    formatted_date = metadata.time_published.strftime("%B %d, %Y")
+    tags_formatted = ", ".join([f"#{tag}" for tag in metadata.tags]) if metadata.tags else "None"
+    
+    if metadata.summary_link:
+        text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* <{metadata.summary_link}|View Full Summary>"
+    else:
+        text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* Processing..."
+    
+    message = {
+        "blocks": [
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": text_content
                 }
-            ]
-        }
-        
-        # Send to Slack
-        response = requests.post(
-            SLACK_WEB_HOOK,
-            data=json.dumps(message),
-            headers={'Content-Type': 'application/json'}
-        )
-        
-        if response.status_code == 200:
-            print(f"✅ Successfully sent Slack notification for {metadata.link_id}")
-            return True
-        else:
-            print(f"❌ Failed to send Slack notification: {response.status_code} - {response.text}")
-            return False
+            },
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": f"👤 Shared by <@{metadata.sharer}> on {formatted_date}"
+                    }
+                ]
+            }
+        ]
+    }
+    
+    # Track success for each channel
+    success_count = 0
+    total_channels = len([url for url in urls if url])  # Count non-None URLs
+    
+    # Send to different channels in slack with individual error handling
+    for i, url in enumerate(urls):
+        if not url:
+            print(f"⚠️ Warning: No webhook URL configured for channel {i}")
+            continue
             
-    except Exception as e:
-        print(f"❌ Error sending Slack notification: {e}")
+        try:
+            response = requests.post(
+                url,
+                data=json.dumps(message),
+                headers={'Content-Type': 'application/json'}
+            )
+            
+            if response.status_code == 200:
+                print(f"✅ Successfully sent Slack notification to channel {i} for {metadata.link_id}")
+                success_count += 1
+            else:
+                print(f"❌ Failed to send Slack notification to channel {i}: {response.status_code} - {response.text}")
+                
+        except requests.RequestException as e:
+            print(f"❌ Network error sending to channel {i}: {e}")
+        except Exception as e:
+            print(f"❌ Unexpected error sending to channel {i}: {e}")
+    
+    # Return success if at least one channel succeeded
+    if success_count > 0:
+        print(f"📊 Slack notifications sent to {success_count}/{total_channels} channels")
+        return True
+    else:
+        print(f"❌ Failed to send Slack notifications to all channels")
         return False
 
 
