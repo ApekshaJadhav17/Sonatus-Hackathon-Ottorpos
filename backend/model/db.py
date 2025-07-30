@@ -44,7 +44,7 @@ def initialize_database():
     try:
         cursor = conn.cursor()
         
-        # Create tables
+        # Create metadata table
         create_table_query = """
         CREATE TABLE IF NOT EXISTS metadata (
             uuid VARCHAR(255) PRIMARY KEY,
@@ -57,6 +57,26 @@ def initialize_database():
         );
         """
         cursor.execute(create_table_query)
+
+        # Create embeddings table
+        create_embeddings_table = """
+        CREATE TABLE IF NOT EXISTS embeddings (
+            uuid VARCHAR(255) PRIMARY KEY,
+            embeddings FLOAT8[384] NOT NULL,
+            tags TEXT[] NOT NULL,
+            paragraph TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """
+
+        cursor.execute(create_embeddings_table)
+
+        # Create index on embeddings 
+        create_index_query = """
+        CREATE INDEX IF NOT EXISTS idx_embeddings_uuid ON embeddings (uuid);
+        """
+        cursor.execute(create_index_query)
+
         conn.commit()
         print("Database tables initialized successfully")
         return True
