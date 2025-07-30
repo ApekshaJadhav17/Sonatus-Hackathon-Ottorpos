@@ -45,7 +45,7 @@ def get_similar_links(link_id: str):
     """
     Get similar links based on the provided link_id.
     """
-    similar_links = get_similar_links_with_metadata(link_id)
+    similar_links = get_similar_links_by_cosine_similarity(link_id)
     return similar_links
 
 # POST endpoint

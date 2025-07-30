@@ -1,5 +1,6 @@
 import datetime
 import psycopg2
+from pgvector.psycopg2 import register_vector
 from psycopg2.extras import RealDictCursor
 from pydantic import BaseModel, field_validator
 import numpy as np
@@ -17,6 +18,15 @@ class MetaData(BaseModel):
     summary_link: str | None
     title:str | None = None 
 
+class AverageEmbeddings(BaseModel):
+    link_id:str
+    avg_embeddings: list[float]
+
+class AverageEmbeddingSimilarityPair(BaseModel):
+    link_id_1: str
+    link_id_2: str
+    similarity_score: float
+
 
 def get_db_connection():
     """Create and return a database connection"""
@@ -28,6 +38,7 @@ def get_db_connection():
             password="password",
             cursor_factory=RealDictCursor
         )
+        register_vector(conn)  # Register pgvector extension
         return conn
     except psycopg2.Error as e:
         print(f"Error connecting to database: {e}")
@@ -43,7 +54,7 @@ def initialize_database():
     try:
         cursor = conn.cursor()
         
-        # Create metadata table
+        # ========================== METADATA TABLE ===========================
         create_table_query = """
         CREATE TABLE IF NOT EXISTS metadata (
             link_id VARCHAR(255) PRIMARY KEY,
@@ -58,12 +69,12 @@ def initialize_database():
         """
         cursor.execute(create_table_query)
 
-        # Create embeddings table
+        # ========================== EMBEDDINGS TABLE ===========================
         create_embeddings_table = """
         CREATE TABLE IF NOT EXISTS embeddings (
             link_id VARCHAR(255) NOT NULL,
             uuid VARCHAR(255) NOT NULL,
-            embeddings FLOAT8[384] NOT NULL,
+            embeddings VECTOR(384) NOT NULL,
             tag TEXT NOT NULL,
             paragraph TEXT NOT NULL,
             PRIMARY KEY (uuid)
@@ -72,12 +83,35 @@ def initialize_database():
 
         cursor.execute(create_embeddings_table)
 
-        # Create index on embeddings 
+        # ========================== EMBEDDING INDEX TABLE ===========================
         create_index_query = """
         CREATE INDEX IF NOT EXISTS idx_embeddings_uuid ON embeddings (uuid);
         """
         cursor.execute(create_index_query)
 
+        # ========================== AVERAGE TABLE ===========================
+        create_avg_table_query = """
+        CREATE TABLE IF NOT EXISTS average_embeddings (
+            link_id VARCHAR(255) PRIMARY KEY,
+            avg_embeddings VECTOR(384) NOT NULL
+        );
+        """
+        cursor.execute(create_avg_table_query)
+
+
+        # # ========================== AVERAGE EMBEDDING SIMILARITY PAIR TABLE ===========================
+        # create_avg_similarity_pair_table_query = """
+        # CREATE TABLE IF NOT EXISTS average_embedding_similarity_pairs (
+        #     link_id_1 VARCHAR(255) NOT NULL,
+        #     link_id_2 VARCHAR(255) NOT NULL,
+        #     similarity_score VECTOR NOT NULL, 
+        #     PRIMARY KEY (link_id_1, link_id_2)
+        # );
+        # """
+        # cursor.execute(create_avg_similarity_pair_table_query)
+
+        
+        
         conn.commit()
         print("Database tables initialized successfully")
         return True
@@ -234,87 +268,173 @@ def save_meta_data(metadata: MetaData):
         cursor.close()
         conn.close()
 
-def get_similar_links(link_id: str, n: int = 5) -> list[tuple[str, float]]:
+def _get_cosine_similarity(vec1, vec2):
+    raise NotImplementedError("This function is deprecated! Use the one in EmbeddingsService.py instead")
+    if not isinstance(vec1, np.ndarray):
+        vec1 = np.array(vec1)
+    if not isinstance(vec2, np.ndarray):
+        vec2 = np.array(vec2)
+
+    # Check for zero vectors
+    norm1 = np.linalg.norm(vec1)
+    norm2 = np.linalg.norm(vec2)
+    print("x3")
+
+    if norm1 == 0 or norm2 == 0:
+        # Handle cases where one or both vectors are zero vectors.
+        # Cosine similarity is undefined, or often treated as 0 or 1 depending on context.
+        # For embeddings, often 0 is a reasonable default if they are dissimilar,
+        # or raise an error if this state indicates a problem.
+        print(f"Warning: Zero vector encountered in cosine similarity calculation. Norms: {norm1}, {norm2}")
+        return 0.0 # Or raise ValueError("Cannot calculate cosine similarity with a zero vector")
+    print("x4")
+
+    dot_product = np.dot(vec1, vec2)
+    print("x5")
+
+    similarity = dot_product / (norm1 * norm2)
+    return similarity
+
+# def calculate_pairwise_embedding_closeness(target_link_id:str):
+#     """
+#     For this link id, calculate pairwise closeness of all embeddings in the db with different link id
+#     """
+#     print("=============================================================")
+#     print(f"Starting to calculate pairwise closeness for link_id: {target_link_id}")
+#     conn = get_db_connection()
+#     if not conn:
+#         print("Failed to connect to database for closeness calculation.")
+#         return []
+
+#     calculated_similarities: list[AverageEmbeddingSimilarityPair] = []
+
+#     try:
+#         cursor = conn.cursor()
+
+#         # 1. Retrieve target_link_id's average embedding
+#         cursor.execute("SELECT avg_embeddings FROM average_embeddings WHERE link_id = %s;", (target_link_id,))
+#         target_avg_embedding_row = cursor.fetchone()
+
+#         if not target_avg_embedding_row:
+#             print(f"Error: Average embedding not found for target_link_id: {target_link_id}")
+#             return []
+#         print(type(target_avg_embedding_row), len(target_avg_embedding_row))
+#         target_avg_embedding = target_avg_embedding_row['avg_embeddings'] # The embedding array
+
+#         # 2. Retrieve all other link_ids' average embeddings
+#         cursor.execute("SELECT link_id, avg_embeddings FROM average_embeddings WHERE link_id != %s;", (target_link_id,))
+
+#         other_avg_embeddings_rows = cursor.fetchall()
+#         if not other_avg_embeddings_rows:
+#             print("No other average embeddings found in database to compare against.")
+#             return []
+
+#         # 3. Calculate cosine similarity and prepare for saving
+#         insert_similarity_query = """
+#         INSERT INTO average_embedding_similarity_pairs (link_id_1, link_id_2, similarity_score)
+#         VALUES (%s, %s, %s)
+#         ON CONFLICT (link_id_1, link_id_2) DO UPDATE SET
+#             similarity_score = EXCLUDED.similarity_score;
+#         """
+
+#         for other_link_id, other_avg_embedding in other_avg_embeddings_rows:
+#             score = _get_cosine_similarity(target_avg_embedding, other_avg_embedding)
+#             print(f"Score calc was {score:.4f} for {target_link_id} and {other_link_id}")
+#             # Ensure consistent order for composite primary key (link_id_1 always smaller than link_id_2)
+#             if target_link_id < other_link_id:
+#                 id1, id2 = target_link_id, other_link_id
+#             else:
+#                 id1, id2 = other_link_id, target_link_id
+
+#             similarity_obj = AverageEmbeddingSimilarityPair(
+#                 link_id_1=id1,
+#                 link_id_2=id2,
+#                 similarity_score=score
+#             )
+#             calculated_similarities.append(similarity_obj)
+
+#             cursor.execute(insert_similarity_query, (
+#                 similarity_obj.link_id_1,
+#                 similarity_obj.link_id_2,
+#                 similarity_obj.similarity_score
+#             ))
+#             print(f"  - Similarity between {target_link_id} and {other_link_id}: {score:.4f}")
+
+#         conn.commit()
+#         print(f"Calculated and saved {len(calculated_similarities)} pairwise closeness scores for {target_link_id}.")
+#         return calculated_similarities
+
+#     except Exception as e:
+#         print(f"Error calculating pairwise closeness: {e}")
+#         conn.rollback()
+#         return []
+#     finally:
+#         if conn:
+#             conn.close()
+
+
+def get_similar_links_by_cosine_similarity(link_id: str, n: int = 5) -> list[tuple[str, float]]:
     """
-    Find n most similar distinct link_ids based on embeddings using cosine similarity
-    Returns list of (link_id, avg_similarity_score) tuples
+    Find n most similar distinct link_ids based on average_embeddings using cosine similarity.
+    Leverages pgvector for efficient similarity search.
+    Returns list of (link_id, similarity_score) tuples.
     """
+    print(f"Finding top {n} similar links for link_id: {link_id}")
     conn = get_db_connection()
     if not conn:
-        print("Failed to connect to database")
+        print("Failed to connect to database for similarity search.")
         return []
-    
+  
+    similar_links: list[tuple[str, float]] = []
+
     try:
         cursor = conn.cursor()
-        
-        # Get all embeddings for the source link_id
-        source_query = """
-        SELECT embeddings FROM embeddings 
-        WHERE link_id = %s
+
+        # SQL Query to find similar links
+        # 1. Select the target link's embedding.
+        # 2. Join with other links and calculate cosine similarity using '<=>' operator.
+        #    Remember, (A <=> B) gives 1 - cosine_similarity. So, 1 - (A <=> B) gives cosine_similarity.
+        # 3. Exclude the target link itself from the results.
+        # 4. Order by similarity in descending order.
+        # 5. Limit to 'n' results.
+
+        query = """
+        SELECT
+            ae2.link_id,
+            (1 - (ae1.avg_embeddings <=> ae2.avg_embeddings)) AS similarity_score
+        FROM
+            average_embeddings ae1,
+            average_embeddings ae2
+        WHERE
+            ae1.link_id = %s AND ae1.link_id != ae2.link_id
+        ORDER BY
+            similarity_score DESC
+        LIMIT %s;
         """
-        cursor.execute(source_query, (link_id,))
-        source_embeddings = cursor.fetchall()
-        
-        if not source_embeddings:
-            print(f"No embeddings found for link_id: {link_id}")
+
+        cursor.execute(query, (link_id, n))
+        results = cursor.fetchall()
+
+        if not results:
+            print(f"No similar links found for {link_id}.")
             return []
-        
-        # Calculate average embedding for the source link
-        source_vectors = np.array([row['embeddings'] for row in source_embeddings])
-        avg_source_embedding = np.mean(source_vectors, axis=0).tolist()
-        
-        # Get all embeddings grouped by link_id (excluding the source link_id)
-        all_embeddings_query = """
-        SELECT link_id, embeddings FROM embeddings 
-        WHERE link_id != %s
-        """
-        cursor.execute(all_embeddings_query, (link_id,))
-        all_embeddings = cursor.fetchall()
-        
-        if not all_embeddings:
-            print("No other embeddings found for comparison")
-            return []
-        
-        # Group embeddings by link_id and calculate similarities
-        link_embeddings = {}
-        for row in all_embeddings:
-            link_id_key = row['link_id']
-            if link_id_key not in link_embeddings:
-                link_embeddings[link_id_key] = []
-            link_embeddings[link_id_key].append(row['embeddings'])
-        
-        # Calculate average similarity for each link_id
-        similarities = []
-        for target_link_id, embeddings_list in link_embeddings.items():
-            # Calculate average embedding for this link_id
-            target_vectors = np.array(embeddings_list)
-            avg_target_embedding = np.mean(target_vectors, axis=0)
-            
-            # Calculate cosine similarity
-            source_norm = np.linalg.norm(avg_source_embedding)
-            target_norm = np.linalg.norm(avg_target_embedding)
-            
-            if source_norm == 0 or target_norm == 0:
-                similarity = 0.0
-            else:
-                cosine_similarity = np.dot(avg_source_embedding, avg_target_embedding) / (source_norm * target_norm)
-                similarity = float(cosine_similarity)
-            
-            similarities.append((target_link_id, similarity))
-        
-        # Sort by similarity (descending) and limit results
-        similarities.sort(key=lambda x: x[1], reverse=True)
-        similar_links = similarities[:n]
-        
-        print(f"Found {len(similar_links)} similar distinct link_ids for {link_id}")
+
+        for row in results:
+            # If using RealDictCursor, access by column name
+            similar_links.append((row['link_id'], row['similarity_score']))
+            print(f" - Similar link: {row['link_id']} (Score: {row['similarity_score']:.4f})")
+
+        print(f"Found {len(similar_links)} similar links for {link_id}.")
         return similar_links
-        
-    except psycopg2.Error as e:
-        print(f"Error finding similar links: {e}")
+
+    except Exception as e:
+        print(f"Error getting similar links for {link_id}: {e}")
+        # No rollback needed for SELECT queries
         return []
     finally:
-        cursor.close()
-        conn.close()
+        if conn:
+            conn.close()
+
 
 
 def get_similar_links_with_metadata(link_id: str, n: int = 5) -> list[dict]:
@@ -322,60 +442,15 @@ def get_similar_links_with_metadata(link_id: str, n: int = 5) -> list[dict]:
     Find n most similar distinct link_ids and return with their metadata
     Returns list of dictionaries with metadata and similarity scores
     """
-    similar_links = get_similar_links(link_id, n)
-    
-    if not similar_links:
-        return []
-    
-    conn = get_db_connection()
-    if not conn:
-        print("Failed to connect to database")
-        return []
-    
-    try:
-        cursor = conn.cursor()
-        
-        # Get metadata for the similar link_ids
-        link_ids = [link[0] for link in similar_links]
-        similarity_dict = {link[0]: link[1] for link in similar_links}
-        
-        placeholders = ','.join(['%s'] * len(link_ids))
-        metadata_query = f"""
-        SELECT * FROM metadata 
-        WHERE link_id IN ({placeholders})
-        """
-        
-        cursor.execute(metadata_query, link_ids)
-        metadata_rows = cursor.fetchall()
-        
-        results = []
-        for row in metadata_rows:
-            result = {
-                'link_id': row['link_id'],
-                'url': row['url'],
-                'published_to': row['published_to'],
-                'time_published': row['time_published'],
-                'sharer': row['sharer'],
-                'tags': [tag.strip() for tag in row['tags'].split(',')] if row['tags'] else [],
-                'summary_link': row['summary_link'],
-                'similarity_score': similarity_dict[row['link_id']]
-            }
-            results.append(result)
-        
-        # Sort by similarity score (descending)
-        results.sort(key=lambda x: x['similarity_score'], reverse=True)
-        
-        return results
-        
-    except psycopg2.Error as e:
-        print(f"Error getting similar links with metadata: {e}")
-        return []
-    finally:
-        cursor.close()
-        conn.close()
+    raise NotImplementedError("This function is deprecated!")
+   
 
 def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
-    """Save embeddings to database"""
+    """
+    This does two things
+    1. Save embeddings as is into the embeddings table
+    2. Averages embeddings, saves it into average_embeddings table
+    """
     conn = get_db_connection()
     if not conn:
         print("Failed to connect to database")
@@ -383,16 +458,21 @@ def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
     
     try:
         cursor = conn.cursor()
+
+        all_embeddings: list[np.ndarray] = []
         
         for embedding_info in embeddings_list:
             # Validate embedding dimensions
             if len(embedding_info.embeddings) != 384:
                 print(f"Warning: Embedding has {len(embedding_info.embeddings)} dimensions, expected 384")
                 continue
+            
+            # Convert embeddings to proper format for pgvector
+            embeddings_vector = np.array(embedding_info.embeddings, dtype=np.float32)
                 
             insert_query = """
             INSERT INTO embeddings (link_id, uuid, embeddings, tag, paragraph)
-            VALUES (%s, %s, %s, %s, %s)
+            VALUES (%s, %s, %s::vector, %s, %s)
             ON CONFLICT (uuid) DO UPDATE SET
                 link_id = EXCLUDED.link_id,
                 embeddings = EXCLUDED.embeddings,
@@ -401,11 +481,30 @@ def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
             """
             
             cursor.execute(insert_query, (
-                embedding_info.link_id,  # Add link_id here
+                embedding_info.link_id,
                 embedding_info.uuid,
-                embedding_info.embeddings,  # PostgreSQL will handle the array conversion
+                embeddings_vector.tolist(),  # Convert to list for PostgreSQL
                 embedding_info.tag,
                 embedding_info.paragraph
+            ))
+
+            all_embeddings.append(embeddings_vector)
+
+        # Calculate average embeddings
+        if all_embeddings:
+            avg_embeddings = np.mean(all_embeddings, axis=0).astype(np.float32)
+            
+            # Insert or update average embeddings
+            avg_insert_query = """
+            INSERT INTO average_embeddings (link_id, avg_embeddings)
+            VALUES (%s, %s::vector)
+            ON CONFLICT (link_id) DO UPDATE SET
+                avg_embeddings = EXCLUDED.avg_embeddings;
+            """
+            
+            cursor.execute(avg_insert_query, (
+                embeddings_list[0].link_id,  # Use the first link_id
+                avg_embeddings.tolist()  # Convert to list for PostgreSQL
             ))
         
         conn.commit()
