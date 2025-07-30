@@ -3,7 +3,7 @@ import re
 import os
 import requests
 
-from backend.model.db import MetaData, save_embeddings_to_db
+from backend.model.db import MetaData, save_embeddings_to_db, update_metadata
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
 from dotenv import load_dotenv
@@ -28,9 +28,10 @@ def process_link(metadata: MetaData):
     # after embeddings, then okey
 
     if _is_youtube_link(metadata.url):
-        text = transcribe_youtube_video(metadata.url)
+        title, text = transcribe_youtube_video(metadata.url)
     else:
-        text = scrape_link(metadata.url)
+        title, text = scrape_link(metadata.url)
+        print(f"Scraped title: {title}")
 
     # summmarise text
     cleaned_transcript = summarize_text(text, model="gemini")
@@ -39,6 +40,13 @@ def process_link(metadata: MetaData):
     embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
 
     save_embeddings_to_db(embeddings)
+
+    update_metadata(metadata.link_id, {
+        "title": title,
+    })
+
+    #update original metadata with title and summary link
+
 
     with open("summary.txt", "w", encoding="utf-8") as f:
         f.write(cleaned_transcript)

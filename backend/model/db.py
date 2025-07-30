@@ -13,7 +13,10 @@ class MetaData(BaseModel):
     time_published: datetime.datetime
     sharer: str
     tags: list[str] = []
+    # this will be added later after web scraping
     summary_link: str | None
+    title:str | None = None 
+
 
 def get_db_connection():
     """Create and return a database connection"""
@@ -49,6 +52,7 @@ def initialize_database():
             time_published TIMESTAMP,
             sharer VARCHAR(255),
             summary_link TEXT,
+            title VARCHAR(255),
             tags TEXT
         );
         """
@@ -85,6 +89,73 @@ def initialize_database():
         cursor.close()
         conn.close()
 
+def update_metadata(link_id: str, info: dict):
+    """
+    Update specific fields of metadata for a given link_id
+    
+    Args:
+        link_id: The link_id to update
+        info: Dictionary containing fields to update (e.g., {'title': 'New Title', 'summary_link': 'link'})
+    
+    Raises:
+        ValueError: If link_id doesn't exist in database
+    """
+    conn = get_db_connection()
+    if not conn:
+        raise RuntimeError("Failed to connect to database")
+    
+    try:
+        cursor = conn.cursor()
+        
+        check_query = "SELECT 1 FROM metadata WHERE link_id = %s"
+        cursor.execute(check_query, (link_id,))
+        
+        if not cursor.fetchone():
+            raise ValueError(f"Link ID '{link_id}' does not exist in database")
+        
+        # Build dynamic update query based on provided fields
+        allowed_fields = {'url', 'published_to', 'time_published', 'sharer', 'tags', 'summary_link', 'title'}
+        update_fields = []
+        update_values = []
+        
+        for field, value in info.items():
+            if field not in allowed_fields:
+                print(f"Warning: Field '{field}' is not a valid metadata field, skipping")
+                continue
+                
+            update_fields.append(f"{field} = %s")
+            
+            # Handle tags specially (convert list to CSV string)
+            if field == 'tags' and isinstance(value, list):
+                value = ','.join(value) if value else None
+            
+            update_values.append(value)
+        
+        if not update_fields:
+            print("No valid fields to update")
+            return True
+        
+        # Execute update query
+        update_query = f"""
+        UPDATE metadata 
+        SET {', '.join(update_fields)}
+        WHERE link_id = %s
+        """
+        
+        update_values.append(link_id)  # Add link_id for WHERE clause
+        cursor.execute(update_query, update_values)
+        
+        conn.commit()
+        print(f"Successfully updated metadata for link_id: {link_id}")
+        return True
+        
+    except psycopg2.Error as e:
+        print(f"Error updating metadata: {e}")
+        conn.rollback()
+        raise RuntimeError(f"Database error: {e}")
+    finally:
+        cursor.close()
+        conn.close()
 
 def get_all_metadata():
     """Retrieve all metadata from the database"""
