@@ -19,23 +19,13 @@ def process_link(metadata: MetaData):
     This function is a placeholder for processing a link.
     It can be used to perform operations like scraping, transcribing, etc.
     """
-    # check if youtube or non youtube
-    # if youtube, call transcribe_youtube_video
-    # if non-youtube, call scrape_link
-
-    # get the text, then go to summarise text
-
-    # after summarise text, go to embeddings
-
-    # after embeddings, then okey
-
     if _is_youtube_link(metadata.url):
-        title, text = transcribe_youtube_video(metadata.url)
+        text = transcribe_youtube_video(metadata.url)
     else:
-        title, text = scrape_link(metadata.url)
+        text = scrape_link(metadata.url)
 
     # summmarise text
-    cleaned_transcript = summarize_text(text, model="gemini")
+    title, cleaned_transcript = summarize_text(text, model="gemini")
 
     # get embeddings
     embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
@@ -60,10 +50,40 @@ def process_link(metadata: MetaData):
 
     print(f"Done processing link: {metadata.url}")
 
-def summarize_text(text:str, model:str = "gemini"):
+def _get_title_from_gemini_transcript(text: str) -> str:
+    """
+    Extracts the title from the Gemini transcript.
+    The title is expected to be enclosed in <title> tags.
+    """
+    match = re.search(r'<title>(.*?)</title>', text, re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return "No Title Found"
+
+def _remove_title_tags_from_text(text: str) -> str:
+    """
+    Removes the <title>...</title> tags and content from the text.
+    """
+    return re.sub(r'<title>.*?</title>', '', text, flags=re.IGNORECASE).strip()
+
+def summarize_text(text: str, model: str = "gemini") -> tuple[str, str]:
+    """
+    Summarize text and return both title and cleaned content.
+    
+    Returns:
+        tuple[str, str]: (title, cleaned_text)
+    """
     if model == "gemini":
         # Call Gemini API to summarize the text
-        return _summarize_with_gemini(text)
+        raw_summary = _summarize_with_gemini(text)
+        
+        # Extract title from the summary
+        title = _get_title_from_gemini_transcript(raw_summary)
+        
+        # Remove title tags from the cleaned text
+        cleaned_text = _remove_title_tags_from_text(raw_summary)
+        
+        return title, cleaned_text
     else:
         raise ValueError(f"Unsupported model: {model}")
 
@@ -81,7 +101,11 @@ def _summarize_with_gemini(text: str) -> str:
         'X-goog-api-key': GEMINI_API_KEY
     }
     
-    prompt = f"Help structure the following text into paragraphs that convey the ideas and are well structured.\n\n{text}"
+    prompt = f"The following content has been webscraped from either an article or a video transcript. \
+            Help clean up and structure the content, making sure not to leave out any important content. \
+            Format it in a markdown style as while, making good use of headers, bolds, etc where appropriate. \
+            Come up with an appropriate title for the content, and have it be the first sentence, enclosed by <title> tags on both sides. \
+            \n\n{text}"
     
     payload = {
         "contents": [

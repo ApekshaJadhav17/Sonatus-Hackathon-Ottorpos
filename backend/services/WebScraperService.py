@@ -30,8 +30,8 @@ def _get_video_id(link: str) -> str:
     raise ValueError(f"Could not extract video ID from link: {link}")
 
 def transcribe_youtube_video(link: str, output_path: str = "transcript.txt") -> str:
+    #TODO: Get title organically
     video_id = _get_video_id(link)
-    title = "Not Implemented"  # Placeholder, as title extraction is not implemented here
     try:
         # ✅ FIX: Use class method directly, don't instantiate the class\
             
@@ -46,12 +46,10 @@ def transcribe_youtube_video(link: str, output_path: str = "transcript.txt") -> 
     with open(output_path, "w", encoding="utf-8") as f:
         f.write(full_transcript)
 
-    return title, full_transcript
+    return full_transcript
 
 
 def scrape_link(link: str) -> str:
-    title = "Not Implemented"  # Placeholder, as title extraction is not implemented here
-
     # Setup headless Chrome
     options = Options()
     options.add_argument("--headless")
@@ -78,7 +76,7 @@ def scrape_link(link: str) -> str:
         largest = max(candidates, key=lambda tag: len(tag.get_text(strip=True)), default=None)
 
         if largest:
-            return title, largest.get_text(separator="\n", strip=True)
+            return largest.get_text(separator="\n", strip=True)
         else:
             return soup.get_text(separator="\n", strip=True)
 
