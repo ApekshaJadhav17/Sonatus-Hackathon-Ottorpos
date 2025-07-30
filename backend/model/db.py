@@ -6,7 +6,7 @@ from pydantic import BaseModel, field_validator
 from backend.services.EmbeddingsService import EmbeddingsInfo
 
 class MetaData(BaseModel):
-    uuid: str
+    link_id: str
     url: str
     published_to: str
     time_published: datetime.datetime
@@ -42,7 +42,7 @@ def initialize_database():
         # Create metadata table
         create_table_query = """
         CREATE TABLE IF NOT EXISTS metadata (
-            uuid VARCHAR(255) PRIMARY KEY,
+            link_id VARCHAR(255) PRIMARY KEY,
             url TEXT NOT NULL,
             published_to VARCHAR(255),
             time_published TIMESTAMP,
@@ -56,11 +56,12 @@ def initialize_database():
         # Create embeddings table
         create_embeddings_table = """
         CREATE TABLE IF NOT EXISTS embeddings (
+            link_id VARCHAR(255) NOT NULL,
             uuid VARCHAR(255) NOT NULL,
             embeddings FLOAT8[384] NOT NULL,
             tag TEXT NOT NULL,
             paragraph TEXT NOT NULL,
-            PRIMARY KEY (uuid, tag)
+            PRIMARY KEY (uuid)
         );
         """
 
@@ -128,9 +129,9 @@ def save_meta_data(metadata: MetaData):
         
         # Insert metadata
         insert_query = """
-        INSERT INTO metadata (uuid, url, published_to, time_published, sharer, tags, summary_link)
+        INSERT INTO metadata (link_id, url, published_to, time_published, sharer, tags, summary_link)
         VALUES (%s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (uuid) DO UPDATE SET
+        ON CONFLICT (link_id) DO UPDATE SET
             url = EXCLUDED.url,
             published_to = EXCLUDED.published_to,
             time_published = EXCLUDED.time_published,
@@ -140,7 +141,7 @@ def save_meta_data(metadata: MetaData):
         """
         
         cursor.execute(insert_query, (
-            metadata.uuid,
+            metadata.link_id,
             metadata.url,
             metadata.published_to,
             metadata.time_published,
@@ -150,7 +151,7 @@ def save_meta_data(metadata: MetaData):
         ))
         
         conn.commit()
-        print(f"Successfully saved metadata for UUID: {metadata.uuid}")
+        print(f"Successfully saved metadata for link_id: {metadata.link_id}")
         return True
         
     except psycopg2.Error as e:
@@ -180,14 +181,17 @@ def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
                 continue
                 
             insert_query = """
-            INSERT INTO embeddings (uuid, embeddings, tag, paragraph)
-            VALUES (%s, %s, %s, %s)
-            ON CONFLICT (uuid, tag) DO UPDATE SET
+            INSERT INTO embeddings (link_id, uuid, embeddings, tag, paragraph)
+            VALUES (%s, %s, %s, %s, %s)
+            ON CONFLICT (uuid) DO UPDATE SET
+                link_id = EXCLUDED.link_id,
                 embeddings = EXCLUDED.embeddings,
+                tag = EXCLUDED.tag,
                 paragraph = EXCLUDED.paragraph;
             """
             
             cursor.execute(insert_query, (
+                embedding_info.link_id,  # Add link_id here
                 embedding_info.uuid,
                 embedding_info.embeddings,  # PostgreSQL will handle the array conversion
                 embedding_info.tag,

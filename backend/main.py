@@ -45,7 +45,7 @@ def get_all_links():
 async def create_item(userRequest: UserRequest, background_tasks: BackgroundTasks):
     # save metadata
     metadata = MetaData(
-        uuid=str(uuid.uuid4()),
+        link_id=str(uuid.uuid4()),
         url=userRequest.link,
         published_to=userRequest.publish_to,
         time_published=datetime.datetime.now(),
@@ -58,7 +58,7 @@ async def create_item(userRequest: UserRequest, background_tasks: BackgroundTask
     # async function that we do not wait for
     background_tasks.add_task(process_link, metadata)
 
-    return {"message": "Metadata saved successfully", "uuid": metadata.uuid}
+    return {"message": "Metadata saved successfully", "link_id": metadata.link_id}
 
 @app.post("/slackbot_callback")
 def slackbot_callback(request: Request):

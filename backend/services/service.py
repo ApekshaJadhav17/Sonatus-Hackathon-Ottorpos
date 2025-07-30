@@ -33,16 +33,15 @@ def process_link(metadata: MetaData):
         text = scrape_link(metadata.url)
 
     # summmarise text
-    summary = summarize_text(text, model="gemini")
-
+    cleaned_transcript = summarize_text(text, model="gemini")
 
     # get embeddings
-    embeddings = get_embeddings(summary, metadata.tags, model="gemini")
+    embeddings = get_embeddings(cleaned_transcript, metadata.tags, metadata.link_id)
 
     save_embeddings_to_db(embeddings)
 
     with open("summary.txt", "w", encoding="utf-8") as f:
-        f.write(summary)
+        f.write(cleaned_transcript)
 
     print(f"Done processing link: {metadata.url}")
 
