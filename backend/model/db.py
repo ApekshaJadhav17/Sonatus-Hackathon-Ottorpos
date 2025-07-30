@@ -298,111 +298,6 @@ def save_meta_data(metadata: MetaData):
         cursor.close()
         conn.close()
 
-def _get_cosine_similarity(vec1, vec2):
-    raise NotImplementedError("This function is deprecated! Use the one in EmbeddingsService.py instead")
-    if not isinstance(vec1, np.ndarray):
-        vec1 = np.array(vec1)
-    if not isinstance(vec2, np.ndarray):
-        vec2 = np.array(vec2)
-
-    # Check for zero vectors
-    norm1 = np.linalg.norm(vec1)
-    norm2 = np.linalg.norm(vec2)
-    print("x3")
-
-    if norm1 == 0 or norm2 == 0:
-        # Handle cases where one or both vectors are zero vectors.
-        # Cosine similarity is undefined, or often treated as 0 or 1 depending on context.
-        # For embeddings, often 0 is a reasonable default if they are dissimilar,
-        # or raise an error if this state indicates a problem.
-        print(f"Warning: Zero vector encountered in cosine similarity calculation. Norms: {norm1}, {norm2}")
-        return 0.0 # Or raise ValueError("Cannot calculate cosine similarity with a zero vector")
-    print("x4")
-
-    dot_product = np.dot(vec1, vec2)
-    print("x5")
-
-    similarity = dot_product / (norm1 * norm2)
-    return similarity
-
-# def calculate_pairwise_embedding_closeness(target_link_id:str):
-#     """
-#     For this link id, calculate pairwise closeness of all embeddings in the db with different link id
-#     """
-#     print("=============================================================")
-#     print(f"Starting to calculate pairwise closeness for link_id: {target_link_id}")
-#     conn = get_db_connection()
-#     if not conn:
-#         print("Failed to connect to database for closeness calculation.")
-#         return []
-
-#     calculated_similarities: list[AverageEmbeddingSimilarityPair] = []
-
-#     try:
-#         cursor = conn.cursor()
-
-#         # 1. Retrieve target_link_id's average embedding
-#         cursor.execute("SELECT avg_embeddings FROM average_embeddings WHERE link_id = %s;", (target_link_id,))
-#         target_avg_embedding_row = cursor.fetchone()
-
-#         if not target_avg_embedding_row:
-#             print(f"Error: Average embedding not found for target_link_id: {target_link_id}")
-#             return []
-#         print(type(target_avg_embedding_row), len(target_avg_embedding_row))
-#         target_avg_embedding = target_avg_embedding_row['avg_embeddings'] # The embedding array
-
-#         # 2. Retrieve all other link_ids' average embeddings
-#         cursor.execute("SELECT link_id, avg_embeddings FROM average_embeddings WHERE link_id != %s;", (target_link_id,))
-
-#         other_avg_embeddings_rows = cursor.fetchall()
-#         if not other_avg_embeddings_rows:
-#             print("No other average embeddings found in database to compare against.")
-#             return []
-
-#         # 3. Calculate cosine similarity and prepare for saving
-#         insert_similarity_query = """
-#         INSERT INTO average_embedding_similarity_pairs (link_id_1, link_id_2, similarity_score)
-#         VALUES (%s, %s, %s)
-#         ON CONFLICT (link_id_1, link_id_2) DO UPDATE SET
-#             similarity_score = EXCLUDED.similarity_score;
-#         """
-
-#         for other_link_id, other_avg_embedding in other_avg_embeddings_rows:
-#             score = _get_cosine_similarity(target_avg_embedding, other_avg_embedding)
-#             print(f"Score calc was {score:.4f} for {target_link_id} and {other_link_id}")
-#             # Ensure consistent order for composite primary key (link_id_1 always smaller than link_id_2)
-#             if target_link_id < other_link_id:
-#                 id1, id2 = target_link_id, other_link_id
-#             else:
-#                 id1, id2 = other_link_id, target_link_id
-
-#             similarity_obj = AverageEmbeddingSimilarityPair(
-#                 link_id_1=id1,
-#                 link_id_2=id2,
-#                 similarity_score=score
-#             )
-#             calculated_similarities.append(similarity_obj)
-
-#             cursor.execute(insert_similarity_query, (
-#                 similarity_obj.link_id_1,
-#                 similarity_obj.link_id_2,
-#                 similarity_obj.similarity_score
-#             ))
-#             print(f"  - Similarity between {target_link_id} and {other_link_id}: {score:.4f}")
-
-#         conn.commit()
-#         print(f"Calculated and saved {len(calculated_similarities)} pairwise closeness scores for {target_link_id}.")
-#         return calculated_similarities
-
-#     except Exception as e:
-#         print(f"Error calculating pairwise closeness: {e}")
-#         conn.rollback()
-#         return []
-#     finally:
-#         if conn:
-#             conn.close()
-
-
 def get_similar_links_by_cosine_similarity(link_id: str, n: int = 5) -> list[tuple[str, float]]:
     """
     Find n most similar distinct link_ids based on average_embeddings using cosine similarity.
@@ -465,15 +360,6 @@ def get_similar_links_by_cosine_similarity(link_id: str, n: int = 5) -> list[tup
         if conn:
             conn.close()
 
-
-
-def get_similar_links_with_metadata(link_id: str, n: int = 5) -> list[dict]:
-    """
-    Find n most similar distinct link_ids and return with their metadata
-    Returns list of dictionaries with metadata and similarity scores
-    """
-    raise NotImplementedError("This function is deprecated!")
-   
 
 def save_embeddings_to_db(embeddings_list: list[EmbeddingsInfo]) -> bool:
     """
@@ -559,8 +445,6 @@ def calculate_all_pairwise_embedding_closeness() -> list[AverageEmbeddingSimilar
     Returns:
         A list of AverageEmbeddingSimilarityPair objects that were calculated and saved.
     """
-    print("=============================================================")
-    print("Starting to calculate all pairwise embedding closeness scores.")
     conn = get_db_connection()
     if not conn:
         print("Failed to connect to database for pairwise closeness calculation.")
@@ -651,6 +535,7 @@ def calculate_all_pairwise_embedding_closeness() -> list[AverageEmbeddingSimilar
             cursor.close()
         if conn:
             conn.close()
+
 
 def get_average_embedding_similarity_pairs():
     """

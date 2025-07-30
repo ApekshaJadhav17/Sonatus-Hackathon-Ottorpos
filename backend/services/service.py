@@ -3,7 +3,7 @@ import re
 import os
 import requests
 
-from backend.model.db import MetaData, save_embeddings_to_db, update_metadata
+from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
 from backend.services.GoogleService import *
@@ -36,35 +36,16 @@ def process_link(metadata: MetaData):
         "title": title,
     })
 
-    # create a google document with the summary and get the link
     google_doc_link = create_google_doc_summary(title, cleaned_transcript)
     
     update_metadata(metadata.link_id, {
         "summary_link": google_doc_link
     })
 
-    #update original metadata with title and summary link
-
-    with open("summary.txt", "w", encoding="utf-8") as f:
-        f.write(cleaned_transcript)
-
     print(f"Done processing link: {metadata.url}")
 
-def _get_title_from_gemini_transcript(text: str) -> str:
-    """
-    Extracts the title from the Gemini transcript.
-    The title is expected to be enclosed in <title> tags.
-    """
-    match = re.search(r'<title>(.*?)</title>', text, re.IGNORECASE)
-    if match:
-        return match.group(1).strip()
-    return "No Title Found"
+    calculate_all_pairwise_embedding_closeness()
 
-def _remove_title_tags_from_text(text: str) -> str:
-    """
-    Removes the <title>...</title> tags and content from the text.
-    """
-    return re.sub(r'<title>.*?</title>', '', text, flags=re.IGNORECASE).strip()
 
 def summarize_text(text: str, model: str = "gemini") -> tuple[str, str]:
     """
@@ -86,6 +67,25 @@ def summarize_text(text: str, model: str = "gemini") -> tuple[str, str]:
         return title, cleaned_text
     else:
         raise ValueError(f"Unsupported model: {model}")
+
+
+def _get_title_from_gemini_transcript(text: str) -> str:
+    """
+    Extracts the title from the Gemini transcript.
+    The title is expected to be enclosed in <title> tags.
+    """
+    match = re.search(r'<title>(.*?)</title>', text, re.IGNORECASE)
+    if match:
+        return match.group(1).strip()
+    return "No Title Found"
+
+
+def _remove_title_tags_from_text(text: str) -> str:
+    """
+    Removes the <title>...</title> tags and content from the text.
+    """
+    return re.sub(r'<title>.*?</title>', '', text, flags=re.IGNORECASE).strip()
+
 
 def _summarize_with_gemini(text: str) -> str:
     """
