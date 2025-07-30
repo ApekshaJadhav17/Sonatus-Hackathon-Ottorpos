@@ -10,3 +10,19 @@
 6. Refer to **http://127.0.0.1:8000/docs** for documentation on endpoints.
 
 
+### TODO
+
+* [Done] Create an endpoint for apek that gives l1|l2|closeness
+* Link deduplicator
+* Go through team tech to curate a list of links and write a script to prepopulate
+* Create events thing
+* Slides
+
+
+### Slackbot Notes
+
+1. App Home > Check `Allow users to send Slash commands and messages from the messages tab`
+2. Scopes so far
+channels:read
+chat:write
+im:write    
