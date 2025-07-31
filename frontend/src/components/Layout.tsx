@@ -2,6 +2,7 @@ import { NavLink, useLocation } from "react-router-dom";
 import {
   Home,
   Link,
+  Calendar,
   BarChart3,
   Settings,
   User,
@@ -21,6 +22,7 @@ const Layout = ({ children }: LayoutProps) => {
   const navigationItems = [
     { name: "Home", href: "/", icon: Home },
     { name: "Links", href: "/links", icon: Link },
+    { name: "Events", href: "/events", icon: Calendar },
     { name: "Analytics", href: "/analytics", icon: BarChart3 },
     { name: "Settings", href: "/settings", icon: Settings },
   ];

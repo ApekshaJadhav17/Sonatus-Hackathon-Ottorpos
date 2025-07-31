@@ -44,7 +44,7 @@ def get_db_connection():
             host="localhost",
             database="ottorpus",
             user="postgres",
-            password="password",
+            password="Postgres@17",
             cursor_factory=RealDictCursor
         )
         register_vector(conn)  # Register pgvector extension

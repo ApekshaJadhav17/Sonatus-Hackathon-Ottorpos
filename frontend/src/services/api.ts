@@ -31,3 +31,15 @@ export const healthCheck = async () => {
   const response = await api.get("/");
   return response.data;
 };
+
+// Get all events
+export const getEvents = async () => {
+  const response = await api.get("/events");
+  return response.data;
+};
+
+// Get upcoming events
+export const getUpcomingEvents = async () => {
+  const response = await api.get("/upcoming_events");
+  return response.data;
+};

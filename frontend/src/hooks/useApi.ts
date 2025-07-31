@@ -4,6 +4,8 @@ import {
   getSimilarLinks,
   getPairwiseCloseness,
   healthCheck,
+  getEvents,
+  getUpcomingEvents,
 } from "../services/api";
 
 // Get all links
@@ -38,5 +40,25 @@ export const useHealthCheck = () => {
   return useQuery({
     queryKey: ["health"],
     queryFn: healthCheck,
+  });
+};
+
+// Get all events
+export const useEvents = () => {
+  return useQuery({
+    queryKey: ["events"],
+    queryFn: getEvents,
+    refetchInterval: 30000, // Refetch every 30 seconds
+    refetchIntervalInBackground: true,
+  });
+};
+
+// Get upcoming events
+export const useUpcomingEvents = () => {
+  return useQuery({
+    queryKey: ["upcomingEvents"],
+    queryFn: getUpcomingEvents,
+    refetchInterval: 30000, // Refetch every 30 seconds
+    refetchIntervalInBackground: true,
   });
 };

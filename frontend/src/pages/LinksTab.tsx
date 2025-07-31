@@ -6,8 +6,6 @@ import {
   Clock,
   User,
   Hash,
-  Eye,
-  FileText,
   Download,
   ChevronDown,
   ChevronUp,
@@ -53,7 +51,6 @@ interface FilterState {
     start: string;
     end: string;
   };
-  contentTypes: string[];
   tags: string[];
 }
 
@@ -69,7 +66,6 @@ const AdvancedFilters = ({
     channels: [],
     authors: [],
     dateRange: { start: "", end: "" },
-    contentTypes: [],
     tags: [],
   });
 
@@ -79,11 +75,6 @@ const AdvancedFilters = ({
   const filterOptions = useMemo(() => {
     const channels = [...new Set(allLinks.map((link) => link.channel))].sort();
     const authors = [...new Set(allLinks.map((link) => link.author))].sort();
-    const contentTypes = [
-      ...new Set(
-        allLinks.map((link) => link.contentType).filter(Boolean) as string[]
-      ),
-    ].sort();
     const allTags = allLinks.flatMap((link) => link.tags || []);
     const tagCounts = allTags.reduce((acc, tag) => {
       acc[tag] = (acc[tag] || 0) + 1;
@@ -97,7 +88,6 @@ const AdvancedFilters = ({
     return {
       channels,
       authors,
-      contentTypes,
       popularTags,
       tagCounts,
     };
@@ -133,7 +123,6 @@ const AdvancedFilters = ({
       channels: [],
       authors: [],
       dateRange: { start: "", end: "" },
-      contentTypes: [],
       tags: [],
     };
     setFilters(emptyFilters);
@@ -144,7 +133,6 @@ const AdvancedFilters = ({
     return (
       filters.channels.length +
       filters.authors.length +
-      filters.contentTypes.length +
       filters.tags.length +
       (filters.dateRange.start || filters.dateRange.end ? 1 : 0)
     );
@@ -185,13 +173,6 @@ const AdvancedFilters = ({
               key={`author-${author}`}
               label={author}
               onRemove={() => removeFilter("authors", author)}
-            />
-          ))}
-          {filters.contentTypes.map((type) => (
-            <FilterTag
-              key={`type-${type}`}
-              label={type}
-              onRemove={() => removeFilter("contentTypes", type)}
             />
           ))}
           {filters.tags.map((tag) => (
@@ -246,15 +227,6 @@ const AdvancedFilters = ({
               searchPlaceholder="Search authors..."
               showCount={true}
               maxInitialItems={8}
-            />
-
-            {/* Content Types */}
-            <FilterSection
-              title="Content Types"
-              options={filterOptions.contentTypes}
-              selected={filters.contentTypes}
-              onAdd={(item) => addFilter("contentTypes", item)}
-              onRemove={(item) => removeFilter("contentTypes", item)}
             />
 
             {/* Date Range */}
@@ -325,43 +297,6 @@ const FilterTag = ({
       ×
     </button>
   </span>
-);
-
-const FilterSection = ({
-  title,
-  options,
-  selected,
-  onAdd,
-  onRemove,
-}: {
-  title: string;
-  options: string[];
-  selected: string[];
-  onAdd: (item: string) => void;
-  onRemove: (item: string) => void;
-}) => (
-  <div>
-    <h4 className="text-sm font-medium text-gray-900 dark:text-gray-100 mb-2">
-      {title}
-    </h4>
-    <div className="flex flex-wrap gap-1">
-      {options.map((option) => (
-        <button
-          key={option}
-          onClick={() =>
-            selected.includes(option) ? onRemove(option) : onAdd(option)
-          }
-          className={`px-2 py-1 text-xs rounded border transition-colors duration-200 ${
-            selected.includes(option)
-              ? "bg-primary-500 text-white border-primary-500"
-              : "bg-gray-100 dark:bg-gray-700 text-gray-700 dark:text-gray-300 border-gray-300 dark:border-gray-600 hover:bg-gray-200 dark:hover:bg-gray-600"
-          }`}
-        >
-          {option}
-        </button>
-      ))}
-    </div>
-  </div>
 );
 
 // Enhanced searchable filter section for large lists
@@ -673,7 +608,6 @@ const LinksTab = () => {
     channels: [],
     authors: [],
     dateRange: { start: "", end: "" },
-    contentTypes: [],
     tags: [],
   });
 
@@ -764,8 +698,6 @@ const LinksTab = () => {
         sharedAt: link.time_published,
         summary: "",
         tags: link.tags || [],
-        contentType: "article",
-        views: Math.floor(Math.random() * 200),
         googleDocUrl: link.summary_link,
         lastUpdated: link.time_published,
         relatedArticles: similarLinksData[link.link_id] || [],
@@ -794,11 +726,6 @@ const LinksTab = () => {
       const matchesAuthor =
         filters.authors.length === 0 || filters.authors.includes(link.author);
 
-      // Content type filter
-      const matchesContentType =
-        filters.contentTypes.length === 0 ||
-        (link.contentType && filters.contentTypes.includes(link.contentType));
-
       // Tags filter
       const matchesTags =
         filters.tags.length === 0 ||
@@ -816,7 +743,6 @@ const LinksTab = () => {
         matchesSearch &&
         matchesChannel &&
         matchesAuthor &&
-        matchesContentType &&
         matchesTags &&
         matchesDateRange
       );
@@ -847,23 +773,6 @@ const LinksTab = () => {
   //   // This would need to be an API call to update the backend
   //   console.log('Google Doc generated for link:', linkId, docUrl);
   // };
-
-  const getContentTypeIcon = (contentType?: string) => {
-    switch (contentType) {
-      case "video":
-        return "🎥";
-      case "documentation":
-        return "📚";
-      case "article":
-        return "📄";
-      case "repository":
-        return "💻";
-      case "tutorial":
-        return "🎓";
-      default:
-        return "🔗";
-    }
-  };
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
@@ -950,9 +859,7 @@ const LinksTab = () => {
             <div className="flex items-start justify-between">
               <div className="flex-1 min-w-0">
                 <div className="flex items-center space-x-3 mb-2">
-                  <span className="text-lg">
-                    {getContentTypeIcon(link.contentType)}
-                  </span>
+                  <span className="text-lg">🔗</span>
                   <h3 className="text-lg font-semibold text-gray-900 dark:text-white truncate">
                     {link.title}
                   </h3>
@@ -977,18 +884,6 @@ const LinksTab = () => {
                     <Clock className="w-4 h-4" />
                     <span>{formatDate(link.sharedAt)}</span>
                   </div>
-                  {link.contentType && (
-                    <div className="flex items-center space-x-1">
-                      <FileText className="w-4 h-4" />
-                      <span className="capitalize">{link.contentType}</span>
-                    </div>
-                  )}
-                  {link.views && (
-                    <div className="flex items-center space-x-1">
-                      <Eye className="w-4 h-4" />
-                      <span>{link.views} views</span>
-                    </div>
-                  )}
                 </div>
 
                 {link.tags && link.tags.length > 0 && (

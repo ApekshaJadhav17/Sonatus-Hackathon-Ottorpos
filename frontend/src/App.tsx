@@ -5,6 +5,7 @@ import { Toaster } from "react-hot-toast";
 import Layout from "./components/Layout";
 import Dashboard from "./pages/Dashboard";
 import LinksTab from "./pages/LinksTab";
+import EventsTab from "./pages/EventsTab";
 import Analytics from "./pages/Analytics";
 
 const queryClient = new QueryClient({
@@ -25,6 +26,7 @@ function App() {
             <Routes>
               <Route path="/" element={<Dashboard />} />
               <Route path="/links" element={<LinksTab />} />
+              <Route path="/events" element={<EventsTab />} />
               <Route path="/analytics" element={<Analytics />} />
             </Routes>
           </Layout>
