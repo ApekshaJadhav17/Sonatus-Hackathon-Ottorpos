@@ -1,0 +1,301 @@
+{
+	"info": {
+		"_postman_id": "bd429d68-5a5b-4442-a2c4-c8193d8431f5",
+		"name": "Ottorpus",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "47173983",
+		"_collection_link": "https://cryosat-astronaut-93453645-9792031.postman.co/workspace/Xun-Lim's-Workspace~3cd66ddc-15e0-477c-8f0a-2030c95c9833/collection/47173983-bd429d68-5a5b-4442-a2c4-c8193d8431f5?action=share&source=collection_link&creator=47173983"
+	},
+	"item": [
+		{
+			"name": "upload_a_link",
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\": \"https://www.youtube.com/watch?v=3Kygpc3rCCo\",\r\n    \"sharer\" : \"xun\",\r\n    \"publish_to\" : \"team-technology\",\r\n    \"tags\" : [\r\n        \"ai\",\r\n        \"cloud\"\r\n    ]\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}upload",
+					"host": [
+						"{{url}}upload"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get_all_links",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}links",
+					"host": [
+						"{{url}}links"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get_link_metadata",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}links?link_id=99560236-7b26-4d30-8de3-c49891b90dc3",
+					"host": [
+						"{{url}}links"
+					],
+					"query": [
+						{
+							"key": "link_id",
+							"value": "99560236-7b26-4d30-8de3-c49891b90dc3"
+						}
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get_similar_link_ids",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}links",
+					"host": [
+						"{{url}}links"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "force recount pairwise",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}force_recalculate",
+					"host": [
+						"{{url}}force_recalculate"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get all pairs closeness",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}force_recalculate",
+					"host": [
+						"{{url}}force_recalculate"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get events",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}events",
+					"host": [
+						"{{url}}events"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "get upcoming events",
+			"protocolProfileBehavior": {
+				"disableBodyPruning": true
+			},
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "GET",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"link\":\"https://www.youtube.com/watch?v=3Kygpc3rCCo\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}force_recalculate",
+					"host": [
+						"{{url}}force_recalculate"
+					]
+				}
+			},
+			"response": []
+		},
+		{
+			"name": "create event",
+			"request": {
+				"auth": {
+					"type": "noauth"
+				},
+				"method": "POST",
+				"header": [],
+				"body": {
+					"mode": "raw",
+					"raw": "{\r\n    \"sharer\": \"xun\",\r\n    \"name\": \"Badminton\",\r\n    \"start_time\": \"12/07 15:00\",\r\n    \"end_time\": \"12/8 15:00\",\r\n    \"description\": \"Play badminon at Fremont\"\r\n}",
+					"options": {
+						"raw": {
+							"language": "json"
+						}
+					}
+				},
+				"url": {
+					"raw": "{{url}}events",
+					"host": [
+						"{{url}}events"
+					]
+				}
+			},
+			"response": []
+		}
+	],
+	"event": [
+		{
+			"listen": "prerequest",
+			"script": {
+				"type": "text/javascript",
+				"packages": {},
+				"exec": [
+					""
+				]
+			}
+		},
+		{
+			"listen": "test",
+			"script": {
+				"type": "text/javascript",
+				"packages": {},
+				"exec": [
+					""
+				]
+			}
+		}
+	],
+	"variable": [
+		{
+			"key": "url",
+			"value": "http://127.0.0.1:8000",
+			"type": "string"
+		}
+	]
+}

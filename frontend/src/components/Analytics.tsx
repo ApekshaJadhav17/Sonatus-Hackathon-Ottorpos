@@ -893,19 +893,19 @@ const Analytics: React.FC = () => {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             <div>
               <strong className="text-blue-800">Title:</strong>{" "}
-              {selectedNode.title}
+              <span className="text-black">{selectedNode.title}</span>
             </div>
             <div>
               <strong className="text-blue-800">Author:</strong>{" "}
-              {selectedNode.author}
+              <span className="text-black">{selectedNode.author}</span>
             </div>
             <div>
               <strong className="text-blue-800">Channel:</strong>{" "}
-              {selectedNode.channel}
+              <span className="text-black">{selectedNode.channel}</span>
             </div>
             <div>
               <strong className="text-blue-800">Type:</strong>{" "}
-              {selectedNode.contentType}
+              <span className="text-black">{selectedNode.contentType}</span>
             </div>
             <div className="md:col-span-2">
               <strong className="text-blue-800">URL:</strong>
@@ -915,7 +915,7 @@ const Analytics: React.FC = () => {
                 rel="noopener noreferrer"
                 className="text-blue-600 hover:underline ml-1"
               >
-                {selectedNode.url}
+                <span className="text-black">{selectedNode.url}</span>
               </a>
             </div>
           </div>
@@ -954,7 +954,7 @@ const Analytics: React.FC = () => {
                       className="text-xs bg-white p-2 rounded border"
                     >
                       <span className="font-medium">
-                        {connectedNode?.title}
+                        <span className="text-black">{connectedNode?.title}</span>
                       </span>
                       <span className="text-gray-600 ml-2">
                         ({(link.closenessScore * 100).toFixed(1)}% similar)
