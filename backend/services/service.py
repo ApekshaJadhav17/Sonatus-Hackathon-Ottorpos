@@ -4,7 +4,7 @@ import re
 import os
 import requests
 
-from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness
+from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness, Event
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
 from backend.services.GoogleService import *
@@ -28,6 +28,67 @@ def _get_slack_channel_urls(published_to: str) -> list[str]:
     for i in range(len(parsed_str)):
         urls.append(SLACK_CHANNEL_TO_KEYS.get(parsed_str[i].strip(), None))
     return urls
+
+def slack_notify_event(event: Event):
+    """
+    Send a formatted notification to ONLY the social Slack channel about a new event.
+    """
+    # Only get the social channel URL
+    social_url = SLACK_CHANNEL_TO_KEYS.get("social", None)
+    
+    if not social_url:
+        print("⚠️ Warning: No webhook URL configured for social channel")
+        return False
+    
+    # Format the message for events
+    formatted_start = event.start_time.strftime("%B %d, %Y at %I:%M %p")
+    formatted_end = event.end_time.strftime("%B %d, %Y at %I:%M %p")
+    
+    # Create event-specific message content
+    text_content = f"*🎉 Event:* {event.name}\n\n*📝 Description:* {event.description}\n\n*📅 Start:* {formatted_start}\n\n*🏁 End:* {formatted_end}"
+    
+    message = {
+        "blocks": [
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": text_content
+                }
+            },
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": f"👤 Organized by <@{event.sharer}>"
+                    }
+                ]
+            }
+        ]
+    }
+    
+    # Send to social channel only
+    try:
+        response = requests.post(
+            social_url,
+            data=json.dumps(message),
+            headers={'Content-Type': 'application/json'}
+        )
+        
+        if response.status_code == 200:
+            print(f"✅ Successfully sent event notification to social channel for {event.event_id}")
+            return True
+        else:
+            print(f"❌ Failed to send event notification to social channel: {response.status_code} - {response.text}")
+            return False
+            
+    except requests.RequestException as e:
+        print(f"❌ Network error sending event to social channel: {e}")
+        return False
+    except Exception as e:
+        print(f"❌ Unexpected error sending event to social channel: {e}")
+        return False
     
 def slack_notify_channel(metadata: MetaData):
     """

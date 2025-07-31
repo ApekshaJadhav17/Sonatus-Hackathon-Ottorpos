@@ -150,6 +150,145 @@ def parse_upload_command(text):
     
     return link, channels, tags
 
+def create_event_backend(event_data: dict, logger) -> dict:
+    """Send event data to backend for processing"""
+    try:
+        print(f"Sent \n     {event_data} to backend")
+        response = requests.post(f"{BACKEND_URL}/events", json=event_data)
+        response.raise_for_status()
+        return response.json()
+    except requests.RequestException as e:
+        logger.error(f"Error creating event: {e}")
+        return {"error": str(e)}
+
+@app.command("/plan-event")
+def handle_plan_event_command(ack, respond, command, logger):
+    ack()
+    
+    user_id = command.get('user_id')
+    text = command.get('text', '').strip()
+    
+    logger.info(f"Plan event command from {user_id}: {text}")
+    
+    # Check if user provided arguments
+    if not text:
+        respond({
+            "text": "Please provide event details!",
+            "response_type": "ephemeral",
+            "blocks": [
+                {
+                    "type": "section",
+                    "text": {
+                        "type": "mrkdwn",
+                        "text": "*Usage:* `/plan-event`\n\n*Format:*\nname: <event name>\ndescription: <description>\nfrom: <MM/DD HH:MM>\nto: <MM/DD HH:MM>\n\n*Example:*\n```name: badminton\ndescription: play badminton at fremont\nfrom: 12/07 15:00\nto: 12/07 18:00```"
+                    }
+                }
+            ]
+        })
+        return
+    
+    # Parse the event details
+    try:
+        event_details = parse_event_command(text)
+        
+        if not event_details:
+            respond({
+                "text": "❌ Invalid format! Please use the correct format.",
+                "response_type": "ephemeral"
+            })
+            return
+        
+        name, description, from_time, to_time = event_details
+        
+        # Process the command
+        respond({
+            "text": f"✅ Creating your event...",
+            "response_type": "ephemeral",
+            "blocks": [
+                {
+                    "type": "section",
+                    "text": {
+                        "type": "mrkdwn",
+                        "text": f"*Event:* {name}\n*Description:* {description}\n*From:* {from_time}\n*To:* {to_time}\n*Organizer:* <@{user_id}>"
+                    }
+                },
+                {
+                    "type": "context",
+                    "elements": [
+                        {
+                            "type": "mrkdwn",
+                            "text": "🔄 Creating event and notifying social channel..."
+                        }
+                    ]
+                }
+            ]
+        })
+
+        # Create event data for backend
+        event_data = {
+            "sharer": user_id,
+            "name": name,
+            "description": description,
+            "start_time": from_time,
+            "end_time": to_time,
+        }
+        
+        # Send to backend (which will handle posting to social channel)
+        result = create_event_backend(event_data, logger)
+        
+        if "error" not in result:
+            respond({
+                "text": f"🎉 Event '{name}' created successfully and posted to social channel!",
+                "response_type": "ephemeral"
+            })
+        else:
+            respond({
+                "text": f"❌ Error creating event: {result.get('error', 'Unknown error')}",
+                "response_type": "ephemeral"
+            })
+
+    except Exception as e:
+        logger.error(f"Error parsing event command: {e}")
+        respond({
+            "text": "❌ Error processing your event. Please check the format and try again.",
+            "response_type": "ephemeral"
+        })
+def parse_event_command(text: str):
+    """
+    Parse the event command text and clean up date/time formats.
+    """
+    try:
+        lines = [line.strip() for line in text.split('\n') if line.strip()]
+        
+        name = None
+        description = None
+        from_time = None
+        to_time = None
+        
+        for line in lines:
+            if line.lower().startswith('name:'):
+                name = line.split(':', 1)[1].strip()
+            elif line.lower().startswith('description:'):
+                description = line.split(':', 1)[1].strip()
+            elif line.lower().startswith('from:'):
+                from_time = line.split(':', 1)[1].strip()
+                # Clean up the time format
+                from_time = from_time.replace('/ ', ' ').rstrip('/')
+            elif line.lower().startswith('to:'):
+                to_time = line.split(':', 1)[1].strip()
+                # Clean up the time format
+                to_time = to_time.replace('/ ', ' ').rstrip('/')
+        
+        # Validate all required fields are present
+        if not all([name, description, from_time, to_time]):
+            return None
+        
+        return name, description, from_time, to_time
+        
+    except Exception as e:
+        print(f"Error parsing event command: {e}")
+        return None
+
 if __name__ == "__main__":
     if not SLACK_BOT_TOKEN or not SLACK_SOCKET_TOKEN:
         raise ValueError("SLACK_BOT_TOKEN and SLACK_SOCKET_TOKEN must be set in the environment variables.")

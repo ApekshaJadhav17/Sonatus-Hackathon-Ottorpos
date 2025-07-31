@@ -9,13 +9,21 @@ import uuid
 from backend.services.EmbeddingsService import EmbeddingsInfo
 # from backend.services.WebScraperService import scrape_
 from backend.model.db import *
-from backend.services.service import process_link
+from backend.services.service import process_link, slack_notify_event
 
 class UserRequest(BaseModel):
     sharer: str
     publish_to: str
     link: str
     tags: list[str]
+
+class EventRequest(BaseModel):
+    # Main diff is string, can do month/day time
+    sharer: str
+    name: str
+    description: str
+    start_time: str
+    end_time: str
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -88,50 +96,75 @@ async def create_item(userRequest: UserRequest, background_tasks: BackgroundTask
     return {"message": "Metadata saved successfully", "link_id": metadata.link_id}
 
 
-@app.post("/slackbot_callback")
-async def slackbot_callback(request: Request):
+# GET Events
+@app.get("/events")
+def get_events():
     """
-    This endpoint is called by the Slack bot to process messages.
+    Get all events.
     """
-    # Extract the JSON body from the request
-    body = await request.json()
+    events = get_all_events()
+    return events
 
-    # Log the received body
-    print(f"Received Slackbot callback with body: {body}")
+# GET Upcoming
+@app.get("/upcoming_events")
+def get_upcoming_events():
+    """
+    Get all upcoming events.
+    """
+    upcoming_events = get_upcoming_events_from_db()
+    return upcoming_events
 
-    # Handle the Slack URL verification challenge
-    if body.get("type") == "url_verification":
-        return {"challenge": body.get("challenge")}
+# POST Event
+@app.post("/events")
+def create_event(eventRequest: EventRequest):
+    """
+    Create a new event.
+    """
+    event_id = str(uuid.uuid4())
 
-    # Process the data (e.g., save to database or log it)
-    if "link" in body and "tags" in body:
-        print(f"Link: {body['link']}, Tags: {body['tags']}, Channel: {body['channel']}")
+    dt_start_time = _parse_datetime_string(eventRequest.start_time)
+    dt_end_time = _parse_datetime_string(eventRequest.end_time)
 
-    # Process other event types as needed
-    # Example: Handle message events or other Slack events here
+    event = Event(
+        event_id=event_id,
+        name=eventRequest.name,
+        description=eventRequest.description,
+        start_time=dt_start_time,
+        end_time=dt_end_time,
+        sharer=eventRequest.sharer,
+    )
+    insert_event(event)
+    slack_notify_event(event)
+    return {"message": "Event created successfully", "event_id": event_id}
 
-    return {"message": "Slackbot callback processed successfully"}
 
-    # Process the data (e.g., save to database or log it)
-    if "link" in body and "tags" in body:
-        print(f"Link: {body['link']}, Tags: {body['tags']}, Channel: {body['channel']}")
-
-    return {"message": "Data processed successfully"}
-
-
-# @app.post("/slackbot_callback")
-# def slackbot_callback(request: Request):
-#     """
-#     This endpoint is called by the Slack bot to process messages.
-#     """
-#     # Extract the JSON body from the request
-#     body = request.json()
+def _parse_datetime_string(date_time_str: str, year: int = 2025) -> datetime:
+    """
+    Convert date/time string in format "MM/DD HH:MM" to datetime object.
     
-#     # Process the body as needed
-#     print(f"Received Slackbot callback with body: {body}")
+    Args:
+        date_time_str: String in format "12/7 15:00" (month/day hour:minute)
+        year: Year to use (default 2025)
     
-#     # Here you can implement logic to handle the callback, such as saving data or triggering other actions
+    Returns:
+        datetime object
     
-#     return {"message": "Slackbot callback processed successfully"}
-
-
+    Examples:
+        "12/7 15:00" -> December 7, 2025 at 3:00 PM
+        "1/15 09:30" -> January 15, 2025 at 9:30 AM
+    """
+    try:
+        # Split date and time parts
+        date_part, time_part = date_time_str.strip().split(' ')
+        
+        # Parse date (month/day)
+        month, day = map(int, date_part.split('/'))
+        
+        # Parse time (hour:minute)
+        hour, minute = map(int, time_part.split(':'))
+        
+        # Create datetime object
+        return datetime.datetime(year, month, day, hour, minute)
+        
+    except ValueError as e:
+        raise ValueError(f"Invalid date/time format: {date_time_str}. Expected format: 'MM/DD HH:MM'") from e
