@@ -4,10 +4,11 @@ import re
 import os
 import requests
 
-from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness, Event
+from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness, Event, update_event
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
 from backend.services.GoogleService import *
+
 
 
 from dotenv import load_dotenv
@@ -16,6 +17,7 @@ load_dotenv()
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
 SLACK_WEB_HOOK_SOCIAL = os.getenv('SLACK_WEB_HOOK_SOCIAL')
 SLACK_WEB_HOOK_TEAM_TECH = os.getenv('SLACK_WEB_HOOK_TEAM_TECH')
+SLACK_CHANNEL_ID_SOCIAL = os.getenv('SLACK_CHANNEL_ID_SOCIAL')
 
 SLACK_CHANNEL_TO_KEYS = {
     "social": SLACK_WEB_HOOK_SOCIAL,
@@ -31,23 +33,23 @@ def _get_slack_channel_urls(published_to: str) -> list[str]:
 
 def slack_notify_event(event: Event):
     """
-    Send a formatted notification to ONLY the social Slack channel about a new event.
+    Send event notification using Slack Web API and return permalink.
     """
-    # Only get the social channel URL
-    social_url = SLACK_CHANNEL_TO_KEYS.get("social", None)
+    slack_token = os.getenv('SLACK_BOT_TOKEN')
+    social_channel_id = os.getenv('SLACK_CHANNEL_ID_SOCIAL')
     
-    if not social_url:
-        print("⚠️ Warning: No webhook URL configured for social channel")
+    if not slack_token or not social_channel_id:
+        print("⚠️ Warning: Missing Slack configuration")
         return False
     
-    # Format the message for events
+    # Format message content
     formatted_start = event.start_time.strftime("%B %d, %Y at %I:%M %p")
     formatted_end = event.end_time.strftime("%B %d, %Y at %I:%M %p")
-    
-    # Create event-specific message content
     text_content = f"*🎉 Event:* {event.name}\n\n*📝 Description:* {event.description}\n\n*📅 Start:* {formatted_start}\n\n*🏁 End:* {formatted_end}"
     
-    message = {
+    # Step 1: Post message using Web API
+    message_payload = {
+        "channel": social_channel_id,
         "blocks": [
             {
                 "type": "section",
@@ -68,28 +70,61 @@ def slack_notify_event(event: Event):
         ]
     }
     
-    # Send to social channel only
     try:
+        # Post the message
         response = requests.post(
-            social_url,
-            data=json.dumps(message),
-            headers={'Content-Type': 'application/json'}
+            "https://slack.com/api/chat.postMessage",
+            headers={
+                'Authorization': f'Bearer {slack_token}',
+                'Content-Type': 'application/json'
+            },
+            json=message_payload
         )
         
         if response.status_code == 200:
-            print(f"✅ Successfully sent event notification to social channel for {event.event_id}")
-            return True
+            data = response.json()
+            if data.get('ok'):
+                # Step 2: Get permalink using the returned ts and channel
+                ts = data.get('ts')
+                channel = data.get('channel')
+                
+                print(f"Debug: Channel={channel}, TS={ts}")  # Debug info
+                
+                # Use GET request with query parameters instead of POST with JSON
+                permalink_response = requests.get(
+                    "https://slack.com/api/chat.getPermalink",
+                    headers={
+                        'Authorization': f'Bearer {slack_token}'
+                    },
+                    params={
+                        "channel": channel,
+                        "message_ts": ts
+                    }
+                )
+                
+                if permalink_response.status_code == 200:
+                    permalink_data = permalink_response.json()
+                    if permalink_data.get('ok'):
+                        permalink = permalink_data.get('permalink')
+                        print(f"✅ Event posted: {permalink}")
+                        return permalink
+                    else:
+                        print(f"❌ Permalink error: {permalink_data.get('error')}")
+                        print(f"Debug permalink response: {permalink_data}")  # More debug info
+                        return False
+                else:
+                    print(f"❌ Permalink request failed: {permalink_response.status_code}")
+                    return False
+            else:
+                print(f"❌ Message post error: {data.get('error')}")
+                return False
         else:
-            print(f"❌ Failed to send event notification to social channel: {response.status_code} - {response.text}")
+            print(f"❌ HTTP error: {response.status_code}")
             return False
             
-    except requests.RequestException as e:
-        print(f"❌ Network error sending event to social channel: {e}")
-        return False
     except Exception as e:
-        print(f"❌ Unexpected error sending event to social channel: {e}")
+        print(f"❌ Error: {e}")
         return False
-    
 def slack_notify_channel(metadata: MetaData):
     """
     Send a formatted notification to Slack channel with the specified format:

@@ -145,7 +145,8 @@ def create_event(eventRequest: EventRequest):
         sharer=eventRequest.sharer,
     )
     insert_event(event)
-    slack_notify_event(event)
+    slack_link = slack_notify_event(event)
+    update_event(event_id, {"slack_link": slack_link})
     return {"message": "Event created successfully", "event_id": event_id}
 
 
