@@ -44,7 +44,7 @@ def get_db_connection():
             host="localhost",
             database="ottorpus",
             user="postgres",
-            password="Postgres@17",
+            password="password",
             cursor_factory=RealDictCursor
         )
         register_vector(conn)  # Register pgvector extension
@@ -144,6 +144,70 @@ def initialize_database():
         cursor.close()
         conn.close()
 
+def update_event(event_id: str, info: dict):
+    """
+    Update specific fields of an event for a given event_id
+    
+    Args:
+        event_id: The event_id to update
+        info: Dictionary containing fields to update (e.g., {'slack_link': 'https://...', 'name': 'New Name'})
+    
+    Raises:
+        ValueError: If event_id doesn't exist in database
+    """
+    conn = get_db_connection()
+    if not conn:
+        raise RuntimeError("Failed to connect to database")
+    
+    try:
+        cursor = conn.cursor()
+        
+        # Check if event exists
+        check_query = "SELECT 1 FROM events WHERE event_id = %s"
+        cursor.execute(check_query, (event_id,))
+        
+        if not cursor.fetchone():
+            raise ValueError(f"Event ID '{event_id}' does not exist in database")
+        
+        # Build dynamic update query based on provided fields
+        allowed_fields = {'name', 'description', 'start_time', 'end_time', 'sharer', 'slack_link'}
+        update_fields = []
+        update_values = []
+        
+        for field, value in info.items():
+            if field not in allowed_fields:
+                print(f"Warning: Field '{field}' is not a valid event field, skipping")
+                continue
+                
+            update_fields.append(f"{field} = %s")
+            update_values.append(value)
+        
+        if not update_fields:
+            print("No valid fields to update")
+            return True
+        
+        # Execute update query
+        update_query = f"""
+        UPDATE events 
+        SET {', '.join(update_fields)}
+        WHERE event_id = %s
+        """
+        
+        update_values.append(event_id)  # Add event_id for WHERE clause
+        cursor.execute(update_query, update_values)
+        
+        conn.commit()
+        print(f"Successfully updated event for event_id: {event_id}")
+        return True
+        
+    except psycopg2.Error as e:
+        print(f"Error updating event: {e}")
+        conn.rollback()
+        raise RuntimeError(f"Database error: {e}")
+    finally:
+        cursor.close()
+        conn.close()
+        
 def update_metadata(link_id: str, info: dict):
     """
     Update specific fields of metadata for a given link_id
@@ -605,6 +669,8 @@ def get_all_events() -> list[Event]:
         cursor.close()
         conn.close()
 
+
+    
 def get_upcoming_events_from_db(limit: int = None) -> list[Event]:
     """
     Retrieve upcoming events (events that haven't ended yet) from the database
