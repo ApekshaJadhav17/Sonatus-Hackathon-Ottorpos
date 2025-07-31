@@ -27,6 +27,15 @@ class AverageEmbeddingSimilarityPair(BaseModel):
     link_id_2: str
     similarity_score: float
 
+class Event(BaseModel):
+    event_id:str
+    name:str
+    description: str
+    start_time: datetime.datetime
+    end_time: datetime.datetime
+    sharer: str
+    slack_link: str | None = None
+
 
 def get_db_connection():
     """Create and return a database connection"""
@@ -110,7 +119,19 @@ def initialize_database():
         """
         cursor.execute(create_avg_similarity_pair_table_query)
 
-        
+        # ========================== EVENTS TABLE ===========================
+        create_events_table = """
+        CREATE TABLE IF NOT EXISTS events (
+            event_id VARCHAR(255) PRIMARY KEY,
+            name VARCHAR(255) NOT NULL,
+            description TEXT,
+            start_time TIMESTAMP NOT NULL,
+            end_time TIMESTAMP NOT NULL,
+            sharer VARCHAR(255) NOT NULL,
+            slack_link TEXT
+        );
+        """
+        cursor.execute(create_events_table)
         
         conn.commit()
         print("Database tables initialized successfully")
@@ -559,6 +580,110 @@ def get_average_embedding_similarity_pairs():
     except psycopg2.Error as e:
         print(f"Error retrieving average embedding similarity pairs: {e}")
         return []
+    finally:
+        cursor.close()
+        conn.close()
+
+
+def get_all_events() -> list[Event]:
+    """Retrieve all events from the database"""
+    conn = get_db_connection()
+    if not conn:
+        return []
+    
+    try:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM events ORDER BY start_time;")
+        rows = cursor.fetchall()
+        
+        return [Event(**dict(row)) for row in rows]
+        
+    except psycopg2.Error as e:
+        print(f"Error retrieving events: {e}")
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+
+def get_upcoming_events_from_db(limit: int = None) -> list[Event]:
+    """
+    Retrieve upcoming events (events that haven't ended yet) from the database
+    
+    Args:
+        limit: Optional limit on number of events to return
+    """
+    conn = get_db_connection()
+    if not conn:
+        return []
+    
+    try:
+        cursor = conn.cursor()
+        
+        # Get events where end_time is in the future
+        query = "SELECT * FROM events WHERE end_time > NOW() ORDER BY start_time"
+        
+        if limit:
+            query += f" LIMIT {limit}"
+        
+        cursor.execute(query)
+        rows = cursor.fetchall()
+        
+        return [Event(**dict(row)) for row in rows]
+        
+    except psycopg2.Error as e:
+        print(f"Error retrieving upcoming events: {e}")
+        return []
+    finally:
+        cursor.close()
+        conn.close()
+
+def insert_event(event: Event) -> bool:
+    """
+    Insert a new event into the database
+    
+    Args:
+        event: Event object to insert
+        
+    Returns:
+        True if successful, False otherwise
+    """
+    conn = get_db_connection()
+    if not conn:
+        return False
+    
+    try:
+        cursor = conn.cursor()
+        
+        insert_query = """
+        INSERT INTO events (event_id, name, description, start_time, end_time, sharer, slack_link)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (event_id) DO UPDATE SET
+            name = EXCLUDED.name,
+            description = EXCLUDED.description,
+            start_time = EXCLUDED.start_time,
+            end_time = EXCLUDED.end_time,
+            sharer = EXCLUDED.sharer,
+            slack_link = EXCLUDED.slack_link;
+        """
+        
+        cursor.execute(insert_query, (
+            event.event_id,
+            event.name,
+            event.description,
+            event.start_time,
+            event.end_time,
+            event.sharer,
+            event.slack_link
+        ))
+        
+        conn.commit()
+        print(f"Successfully inserted/updated event: {event.event_id}")
+        return True
+        
+    except psycopg2.Error as e:
+        print(f"Error inserting event: {e}")
+        conn.rollback()
+        return False
     finally:
         cursor.close()
         conn.close()

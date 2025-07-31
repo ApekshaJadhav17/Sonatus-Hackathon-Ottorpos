@@ -1,17 +1,170 @@
+import json
 import time
 import re
 import os
 import requests
 
-from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness
+from backend.model.db import MetaData, save_embeddings_to_db, update_metadata, calculate_all_pairwise_embedding_closeness, Event
 from backend.services.WebScraperService import transcribe_youtube_video, scrape_link
 from backend.services.EmbeddingsService import get_embeddings
 from backend.services.GoogleService import *
+
 
 from dotenv import load_dotenv
 
 load_dotenv()
 GEMINI_API_KEY = os.getenv('GEMINI_API_KEY')
+SLACK_WEB_HOOK_SOCIAL = os.getenv('SLACK_WEB_HOOK_SOCIAL')
+SLACK_WEB_HOOK_TEAM_TECH = os.getenv('SLACK_WEB_HOOK_TEAM_TECH')
+
+SLACK_CHANNEL_TO_KEYS = {
+    "social": SLACK_WEB_HOOK_SOCIAL,
+    "team-technology": SLACK_WEB_HOOK_TEAM_TECH
+}
+def _get_slack_channel_urls(published_to: str) -> list[str]:
+    
+    parsed_str = published_to.split(',')
+    urls = []
+    for i in range(len(parsed_str)):
+        urls.append(SLACK_CHANNEL_TO_KEYS.get(parsed_str[i].strip(), None))
+    return urls
+
+def slack_notify_event(event: Event):
+    """
+    Send a formatted notification to ONLY the social Slack channel about a new event.
+    """
+    # Only get the social channel URL
+    social_url = SLACK_CHANNEL_TO_KEYS.get("social", None)
+    
+    if not social_url:
+        print("⚠️ Warning: No webhook URL configured for social channel")
+        return False
+    
+    # Format the message for events
+    formatted_start = event.start_time.strftime("%B %d, %Y at %I:%M %p")
+    formatted_end = event.end_time.strftime("%B %d, %Y at %I:%M %p")
+    
+    # Create event-specific message content
+    text_content = f"*🎉 Event:* {event.name}\n\n*📝 Description:* {event.description}\n\n*📅 Start:* {formatted_start}\n\n*🏁 End:* {formatted_end}"
+    
+    message = {
+        "blocks": [
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": text_content
+                }
+            },
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": f"👤 Organized by <@{event.sharer}>"
+                    }
+                ]
+            }
+        ]
+    }
+    
+    # Send to social channel only
+    try:
+        response = requests.post(
+            social_url,
+            data=json.dumps(message),
+            headers={'Content-Type': 'application/json'}
+        )
+        
+        if response.status_code == 200:
+            print(f"✅ Successfully sent event notification to social channel for {event.event_id}")
+            return True
+        else:
+            print(f"❌ Failed to send event notification to social channel: {response.status_code} - {response.text}")
+            return False
+            
+    except requests.RequestException as e:
+        print(f"❌ Network error sending event to social channel: {e}")
+        return False
+    except Exception as e:
+        print(f"❌ Unexpected error sending event to social channel: {e}")
+        return False
+    
+def slack_notify_channel(metadata: MetaData):
+    """
+    Send a formatted notification to Slack channel with the specified format:
+    Title: <title> & original link
+    Tags: 
+    Summary: 
+    Shared by <user> on Date
+    """
+    urls = _get_slack_channel_urls(metadata.published_to)
+    
+    # Format the message outside of try-except
+    formatted_date = metadata.time_published.strftime("%B %d, %Y")
+    tags_formatted = ", ".join([f"#{tag}" for tag in metadata.tags]) if metadata.tags else "None"
+    
+    if metadata.summary_link:
+        text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* <{metadata.summary_link}|View Full Summary>"
+    else:
+        text_content = f"*📰 Title:* <{metadata.url}|{metadata.title or 'Untitled'}>\n\n*🏷️ Tags:* {tags_formatted}\n\n*📋 Summary:* Processing..."
+    
+    message = {
+        "blocks": [
+            {
+                "type": "section",
+                "text": {
+                    "type": "mrkdwn",
+                    "text": text_content
+                }
+            },
+            {
+                "type": "context",
+                "elements": [
+                    {
+                        "type": "mrkdwn",
+                        "text": f"👤 Shared by <@{metadata.sharer}> on {formatted_date}"
+                    }
+                ]
+            }
+        ]
+    }
+    
+    # Track success for each channel
+    success_count = 0
+    total_channels = len([url for url in urls if url])  # Count non-None URLs
+    
+    # Send to different channels in slack with individual error handling
+    for i, url in enumerate(urls):
+        if not url:
+            print(f"⚠️ Warning: No webhook URL configured for channel {i}")
+            continue
+            
+        try:
+            response = requests.post(
+                url,
+                data=json.dumps(message),
+                headers={'Content-Type': 'application/json'}
+            )
+            
+            if response.status_code == 200:
+                print(f"✅ Successfully sent Slack notification to channel {i} for {metadata.link_id}")
+                success_count += 1
+            else:
+                print(f"❌ Failed to send Slack notification to channel {i}: {response.status_code} - {response.text}")
+                
+        except requests.RequestException as e:
+            print(f"❌ Network error sending to channel {i}: {e}")
+        except Exception as e:
+            print(f"❌ Unexpected error sending to channel {i}: {e}")
+    
+    # Return success if at least one channel succeeded
+    if success_count > 0:
+        print(f"📊 Slack notifications sent to {success_count}/{total_channels} channels")
+        return True
+    else:
+        print(f"❌ Failed to send Slack notifications to all channels")
+        return False
 
 
 def process_link(metadata: MetaData):
@@ -42,9 +195,19 @@ def process_link(metadata: MetaData):
         "summary_link": google_doc_link
     })
 
+    metadata.summary_link = google_doc_link
+    metadata.title = title
+
     print(f"Done processing link: {metadata.url}")
 
     calculate_all_pairwise_embedding_closeness()
+
+    # Notify Slack channel
+    slack_notify_channel(metadata)
+
+
+
+    # call a webhook for the slackbot that will forward it 
 
 
 def summarize_text(text: str, model: str = "gemini") -> tuple[str, str]:
