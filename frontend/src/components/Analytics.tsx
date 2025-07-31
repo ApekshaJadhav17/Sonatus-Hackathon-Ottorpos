@@ -1,5 +1,19 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState, useMemo } from "react";
 import * as d3 from "d3";
+import { useLinks, usePairwiseCloseness } from "../hooks/useApi";
+import { getSimilarLinks } from "../services/api";
+
+// Export interface for use in other components
+export interface RelatedArticle {
+  id: string;
+  title: string;
+  url: string;
+  closenessScore: number;
+  reason: string;
+  channel?: string;
+  author?: string;
+  contentType?: string;
+}
 
 interface LinkNode {
   id: string;
@@ -12,6 +26,7 @@ interface LinkNode {
   y?: number;
   fx?: number | null;
   fy?: number | null;
+  count?: number; // For aggregated stats
 }
 
 interface LinkConnection {
@@ -27,121 +42,128 @@ interface GraphData {
 }
 
 // Mock data representing the link relationships from LinksTab
-const mockGraphData: GraphData = {
-  nodes: [
-    {
-      id: "1",
-      title: "Understanding React Hooks",
-      url: "https://example.com/react-hooks",
-      channel: "React Official",
-      author: "React Team",
-      contentType: "documentation",
-    },
-    {
-      id: "2",
-      title: "Advanced useState Patterns",
-      url: "https://example.com/usestate-patterns",
-      channel: "Dev Blog",
-      author: "John Doe",
-      contentType: "article",
-    },
-    {
-      id: "3",
-      title: "Custom Hooks Best Practices",
-      url: "https://example.com/custom-hooks",
-      channel: "Medium",
-      author: "Jane Smith",
-      contentType: "tutorial",
-    },
-    {
-      id: "4",
-      title: "React Performance Optimization",
-      url: "https://example.com/react-performance",
-      channel: "Tech Blog",
-      author: "Alex Johnson",
-      contentType: "guide",
-    },
-    {
-      id: "5",
-      title: "State Management in React",
-      url: "https://example.com/state-management",
-      channel: "Dev Community",
-      author: "Sarah Wilson",
-      contentType: "article",
-    },
-    {
-      id: "6",
-      title: "React Testing Library Guide",
-      url: "https://example.com/testing-library",
-      channel: "Testing Hub",
-      author: "Mike Chen",
-      contentType: "tutorial",
-    },
-  ],
-  links: [
-    {
-      source: "1",
-      target: "2",
-      closenessScore: 0.85,
-      reason: "Both discuss React Hooks patterns",
-    },
-    {
-      source: "1",
-      target: "3",
-      closenessScore: 0.75,
-      reason: "Custom hooks build on basic hooks",
-    },
-    {
-      source: "2",
-      target: "5",
-      closenessScore: 0.7,
-      reason: "useState is part of state management",
-    },
-    {
-      source: "3",
-      target: "4",
-      closenessScore: 0.6,
-      reason: "Custom hooks can improve performance",
-    },
-    {
-      source: "4",
-      target: "5",
-      closenessScore: 0.8,
-      reason: "Performance and state management are related",
-    },
-    {
-      source: "1",
-      target: "4",
-      closenessScore: 0.55,
-      reason: "Hooks can impact performance",
-    },
-    {
-      source: "2",
-      target: "6",
-      closenessScore: 0.65,
-      reason: "Testing useState patterns",
-    },
-    {
-      source: "3",
-      target: "6",
-      closenessScore: 0.7,
-      reason: "Testing custom hooks",
-    },
-  ],
-};
-
 const Analytics: React.FC = () => {
+  console.log("Analytics component is rendering");
+
+  // Add a test to see if the component renders at all
+  if (true) {
+    console.log("Analytics: Basic test render");
+  }
+
   const svgRef = useRef<SVGSVGElement>(null);
-  const [data] = useState<GraphData>(mockGraphData);
   const [selectedNode, setSelectedNode] = useState<LinkNode | null>(null);
   const [searchTerm, setSearchTerm] = useState("");
-  const [minScore, setMinScore] = useState(0.5);
+  const [minScore, setMinScore] = useState(0.1); // Lower default to show more connections
   const [layoutType, setLayoutType] = useState<
     "force" | "circular" | "hierarchical"
   >("force");
 
-  // Filter data based on search and score
-  const filteredData = React.useMemo(() => {
+  // Get real data from APIs - ALWAYS call hooks in the same order
+  const {
+    data: apiLinks,
+    isLoading: linksLoading,
+    error: linksError,
+  } = useLinks();
+  const {
+    data: pairwiseData,
+    isLoading: pairwiseLoading,
+    error: pairwiseError,
+  } = usePairwiseCloseness();
+
+  console.log("Analytics component state:", {
+    linksLoading,
+    pairwiseLoading,
+    linksError,
+    pairwiseError,
+    apiLinks: !!apiLinks,
+    pairwiseData: !!pairwiseData,
+  });
+
+  // Transform API data into graph format - ALWAYS call useMemo
+  const data = useMemo(() => {
+    if (!apiLinks || !pairwiseData) {
+      console.log("Analytics: Missing data", {
+        apiLinks: !!apiLinks,
+        pairwiseData: !!pairwiseData,
+      });
+      return { nodes: [], links: [] };
+    }
+
+    console.log("Analytics: Raw data", {
+      linksCount: (apiLinks as any[]).length,
+      pairwiseCount: Array.isArray(pairwiseData)
+        ? pairwiseData.length
+        : "Not an array",
+      pairwiseSample: Array.isArray(pairwiseData)
+        ? pairwiseData.slice(0, 2)
+        : pairwiseData,
+    });
+
+    // Transform links to nodes
+    const nodes: LinkNode[] = (apiLinks as any[]).map((link: any) => {
+      // Determine content type based on URL or API field
+      let contentType = "article"; // default
+
+      if (link.content_type) {
+        contentType = link.content_type;
+      } else if (link.url) {
+        // Auto-detect based on URL patterns
+        const url = link.url.toLowerCase();
+        if (url.includes("youtube.com") || url.includes("youtu.be")) {
+          contentType = "video";
+        } else if (url.includes("docs.") || url.includes("documentation")) {
+          contentType = "documentation";
+        } else if (url.includes("tutorial") || url.includes("guide")) {
+          contentType = url.includes("tutorial") ? "tutorial" : "guide";
+        }
+      }
+
+      return {
+        id: link.link_id,
+        title: link.title || "Untitled Link",
+        url: link.url,
+        channel: link.published_to,
+        author: link.sharer,
+        contentType: contentType,
+      };
+    });
+
+    // Transform pairwise closeness data to connections
+    const links: LinkConnection[] = [];
+
+    if (Array.isArray(pairwiseData)) {
+      pairwiseData.forEach((item: any) => {
+        // The backend returns objects with link_id_1, link_id_2, and similarity_score
+        if (
+          item.link_id_1 &&
+          item.link_id_2 &&
+          item.similarity_score &&
+          item.similarity_score >= 0.1
+        ) {
+          links.push({
+            source: item.link_id_1,
+            target: item.link_id_2,
+            closenessScore: item.similarity_score,
+            reason: `${Math.round(
+              item.similarity_score * 100
+            )}% content similarity`,
+          });
+        }
+      });
+    }
+
+    console.log("Analytics: Transformed data", {
+      nodesCount: nodes.length,
+      linksCount: links.length,
+      nodesSample: nodes.slice(0, 2),
+      linksSample: links.slice(0, 2),
+    });
+
+    return { nodes, links };
+  }, [apiLinks, pairwiseData]);
+
+  // Filter data based on search and score - ALWAYS call useMemo
+  const filteredData = useMemo(() => {
     const filteredNodes = data.nodes.filter(
       (node) =>
         node.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
@@ -167,6 +189,63 @@ const Analytics: React.FC = () => {
     return { nodes: filteredNodes, links: filteredLinks };
   }, [data, searchTerm, minScore]);
 
+  // Calculate analytics stats - ALWAYS call useMemo
+  const analytics = useMemo(() => {
+    const totalLinks = data.nodes.length;
+    const totalConnections = data.links.length;
+    const avgSimilarity =
+      data.links.length > 0
+        ? data.links.reduce((sum, link) => sum + link.closenessScore, 0) /
+          data.links.length
+        : 0;
+
+    // Count by channel
+    const channelCounts = data.nodes.reduce((acc, node) => {
+      acc[node.channel] = (acc[node.channel] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+
+    // Count by author
+    const authorCounts = data.nodes.reduce((acc, node) => {
+      acc[node.author] = (acc[node.author] || 0) + 1;
+      return acc;
+    }, {} as Record<string, number>);
+
+    // Top channels and authors
+    const topChannels = Object.entries(channelCounts)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 5);
+
+    const topAuthors = Object.entries(authorCounts)
+      .sort(([, a], [, b]) => b - a)
+      .slice(0, 5);
+
+    // Highly connected nodes (nodes with most connections)
+    const nodeDegrees = data.nodes
+      .map((node) => ({
+        ...node,
+        degree: data.links.filter(
+          (link) =>
+            (typeof link.source === "string" ? link.source : link.source.id) ===
+              node.id ||
+            (typeof link.target === "string" ? link.target : link.target.id) ===
+              node.id
+        ).length,
+      }))
+      .sort((a, b) => b.degree - a.degree)
+      .slice(0, 5);
+
+    return {
+      totalLinks,
+      totalConnections,
+      avgSimilarity,
+      topChannels,
+      topAuthors,
+      mostConnected: nodeDegrees,
+    };
+  }, [data]);
+
+  // ALWAYS call useEffect - this is a hook
   useEffect(() => {
     if (!svgRef.current) return;
 
@@ -191,7 +270,7 @@ const Analytics: React.FC = () => {
       node.fy = undefined;
     });
 
-    // Create scales for link thickness and node size
+    // Create scales for link thickness and node size with better visibility
     const linkScale = d3
       .scaleLinear()
       .domain(
@@ -200,7 +279,7 @@ const Analytics: React.FC = () => {
           (d: LinkConnection) => d.closenessScore
         ) as [number, number]
       )
-      .range([1, 5]);
+      .range([2, 12]); // Much thicker links for better visibility
 
     const nodeScale = d3
       .scaleLinear()
@@ -218,7 +297,7 @@ const Analytics: React.FC = () => {
           ).length;
         }) || 1,
       ])
-      .range([8, 20]);
+      .range([12, 25]); // Larger nodes for better visibility
 
     // Color scale based on content type
     const colorScale = d3
@@ -237,10 +316,16 @@ const Analytics: React.FC = () => {
           d3
             .forceLink<LinkNode, LinkConnection>(filteredData.links)
             .id((d: LinkNode) => d.id)
-            .distance((d: LinkConnection) => 100 - d.closenessScore * 50)
-            .strength((d: LinkConnection) => d.closenessScore)
+            .distance((d: LinkConnection) => {
+              // Stronger connections pull nodes closer together
+              return 80 - d.closenessScore * 60; // Range from 80 to 20
+            })
+            .strength((d: LinkConnection) => {
+              // Stronger connections have more pull
+              return d.closenessScore * 1.5;
+            })
         )
-        .force("charge", d3.forceManyBody().strength(-300))
+        .force("charge", d3.forceManyBody().strength(-400)) // Stronger repulsion
         .force(
           "center",
           d3.forceCenter(
@@ -250,22 +335,20 @@ const Analytics: React.FC = () => {
         )
         .force(
           "collision",
-          d3
-            .forceCollide()
-            .radius(
-              (d: any) =>
-                nodeScale(
-                  filteredData.links.filter(
-                    (link) =>
-                      (typeof link.source === "string"
-                        ? link.source
-                        : link.source.id) === d.id ||
-                      (typeof link.target === "string"
-                        ? link.target
-                        : link.target.id) === d.id
-                  ).length
-                ) + 5
-            )
+          d3.forceCollide().radius(
+            (d: any) =>
+              nodeScale(
+                filteredData.links.filter(
+                  (link) =>
+                    (typeof link.source === "string"
+                      ? link.source
+                      : link.source.id) === d.id ||
+                    (typeof link.target === "string"
+                      ? link.target
+                      : link.target.id) === d.id
+                ).length
+              ) + 8 // More spacing between nodes
+          )
         );
     } else if (layoutType === "circular") {
       const angleStep = (2 * Math.PI) / filteredData.nodes.length;
@@ -347,15 +430,24 @@ const Analytics: React.FC = () => {
         .alpha(0.3);
     }
 
-    // Create links
+    // Create links with better visibility
     const link = container
       .append("g")
       .attr("class", "links")
       .selectAll("line")
       .data(filteredData.links)
       .join("line")
-      .attr("stroke", "#999")
-      .attr("stroke-opacity", 0.6)
+      .attr("stroke", (d: LinkConnection) => {
+        // Color-code links by strength
+        if (d.closenessScore > 0.7) return "#ef4444"; // Red for very high similarity
+        if (d.closenessScore > 0.5) return "#f59e0b"; // Orange for high similarity
+        if (d.closenessScore > 0.3) return "#10b981"; // Green for medium similarity
+        return "#6b7280"; // Gray for low similarity
+      })
+      .attr("stroke-opacity", (d: LinkConnection) => {
+        // Make stronger connections more opaque
+        return Math.max(0.4, d.closenessScore);
+      })
       .attr("stroke-width", (d: LinkConnection) => linkScale(d.closenessScore))
       .style("cursor", "pointer");
 
@@ -464,13 +556,12 @@ const Analytics: React.FC = () => {
         });
       });
 
-    // Link interactions
+    // Link interactions with enhanced visibility
     link
       .on("mouseover", function (event: any, d: LinkConnection) {
-        d3.select(this as SVGLineElement).attr(
-          "stroke-width",
-          linkScale(d.closenessScore) + 2
-        );
+        d3.select(this as SVGLineElement)
+          .attr("stroke-width", linkScale(d.closenessScore) + 4)
+          .attr("stroke-opacity", 1);
         tooltip
           .style("visibility", "visible")
           .html(
@@ -482,10 +573,9 @@ const Analytics: React.FC = () => {
           .style("top", event.pageY - 10 + "px");
       })
       .on("mouseout", function (_event: any, d: LinkConnection) {
-        d3.select(this as SVGLineElement).attr(
-          "stroke-width",
-          linkScale(d.closenessScore)
-        );
+        d3.select(this as SVGLineElement)
+          .attr("stroke-width", linkScale(d.closenessScore))
+          .attr("stroke-opacity", Math.max(0.4, d.closenessScore));
         tooltip.style("visibility", "hidden");
       });
 
@@ -579,6 +669,60 @@ const Analytics: React.FC = () => {
     svg.selectAll("circle").attr("opacity", 1);
   };
 
+  // Use resetView to avoid unused variable warning
+  React.useEffect(() => {
+    // Reset view when layout type changes
+    resetView();
+  }, [layoutType]);
+
+  // NOW handle all conditional rendering AFTER all hooks are called
+  // Immediate fallback to prevent blank page
+  if (linksLoading === undefined && pairwiseLoading === undefined) {
+    console.log("Analytics: Hooks not initialized yet");
+    return (
+      <div className="p-6 bg-white rounded-lg shadow-lg">
+        <div className="flex items-center justify-center h-64">
+          <div className="text-gray-600">Initializing analytics...</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Loading state
+  if (linksLoading || pairwiseLoading) {
+    console.log("Analytics: Loading state");
+    return (
+      <div className="p-6 bg-white rounded-lg shadow-lg">
+        <div className="flex items-center justify-center h-64">
+          <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600 mr-3"></div>
+          <div className="text-gray-600">Loading analytics data...</div>
+        </div>
+      </div>
+    );
+  }
+
+  // Error state
+  if (linksError || pairwiseError) {
+    console.log("Analytics: Error state", { linksError, pairwiseError });
+    return (
+      <div className="p-6 bg-white rounded-lg shadow-lg">
+        <div className="flex items-center justify-center h-64">
+          <div className="text-center">
+            <div className="text-red-500 text-4xl mb-4">⚠️</div>
+            <div className="text-red-600 font-medium mb-2">
+              Error loading analytics
+            </div>
+            <div className="text-red-500 text-sm">
+              {(linksError as any)?.message ||
+                (pairwiseError as any)?.message ||
+                "Unknown error"}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="p-6 bg-white rounded-lg shadow-lg">
       <div className="mb-6">
@@ -586,7 +730,33 @@ const Analytics: React.FC = () => {
           Link Relationship Analytics
         </h2>
 
-        {/* Controls */}
+        {/* Show message if no data */}
+        {(!data.nodes.length || !data.links.length) && (
+          <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-6">
+            <h3 className="text-lg font-medium text-yellow-800 mb-2">
+              No Data Available
+            </h3>
+            <p className="text-yellow-700">
+              {!data.nodes.length
+                ? "No links found. Please add some links first."
+                : "No similarity connections found. The system may still be processing relationships between your links."}
+            </p>
+            <div className="mt-2 text-sm text-yellow-600">
+              <p>Debug info:</p>
+              <ul className="list-disc ml-4">
+                <li>Total links: {data.nodes.length}</li>
+                <li>Total connections: {data.links.length}</li>
+                <li>Filtered links: {filteredData.nodes.length}</li>
+                <li>Filtered connections: {filteredData.links.length}</li>
+              </ul>
+            </div>
+          </div>
+        )}
+
+        {/* Only show analytics if we have data */}
+        {data.nodes.length > 0 && <></>}
+
+        {/* Always show controls */}
         <div className="flex flex-wrap gap-4 mb-4">
           <div className="flex-1 min-w-[200px]">
             <label className="block text-sm font-medium text-gray-700 mb-1">
@@ -640,41 +810,67 @@ const Analytics: React.FC = () => {
         </div>
 
         {/* Legend */}
-        <div className="mb-4">
-          <h4 className="text-sm font-medium text-gray-700 mb-2">
-            Content Types
-          </h4>
-          <div className="flex flex-wrap gap-4">
-            {["documentation", "article", "tutorial", "guide", "video"].map(
-              (type) => (
-                <div key={type} className="flex items-center gap-2">
-                  <div
-                    className="w-4 h-4 rounded-full"
-                    style={{
-                      backgroundColor: d3
-                        .scaleOrdinal<string>()
-                        .domain([
-                          "documentation",
-                          "article",
-                          "tutorial",
-                          "guide",
-                          "video",
-                        ])
-                        .range([
-                          "#3b82f6",
-                          "#10b981",
-                          "#f59e0b",
-                          "#ef4444",
-                          "#8b5cf6",
-                        ])(type),
-                    }}
-                  />
-                  <span className="text-sm text-gray-600 capitalize">
-                    {type}
-                  </span>
-                </div>
-              )
-            )}
+        <div className="mb-4 grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div>
+            <h4 className="text-sm font-medium text-gray-700 mb-2">
+              Content Types
+            </h4>
+            <div className="flex flex-wrap gap-4">
+              {["documentation", "article", "tutorial", "guide", "video"].map(
+                (type) => (
+                  <div key={type} className="flex items-center gap-2">
+                    <div
+                      className="w-4 h-4 rounded-full"
+                      style={{
+                        backgroundColor: d3
+                          .scaleOrdinal<string>()
+                          .domain([
+                            "documentation",
+                            "article",
+                            "tutorial",
+                            "guide",
+                            "video",
+                          ])
+                          .range([
+                            "#3b82f6",
+                            "#10b981",
+                            "#f59e0b",
+                            "#ef4444",
+                            "#8b5cf6",
+                          ])(type),
+                      }}
+                    />
+                    <span className="text-sm text-gray-600 capitalize">
+                      {type}
+                    </span>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+
+          <div>
+            <h4 className="text-sm font-medium text-gray-700 mb-2">
+              Connection Strength
+            </h4>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-1 bg-red-500"></div>
+                <span className="text-sm text-gray-600">Very High (70%+)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-6 h-1 bg-orange-500"></div>
+                <span className="text-sm text-gray-600">High (50-70%)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-4 h-1 bg-green-500"></div>
+                <span className="text-sm text-gray-600">Medium (30-50%)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="w-2 h-1 bg-gray-400"></div>
+                <span className="text-sm text-gray-600">Low (&lt;30%)</span>
+              </div>
+            </div>
           </div>
         </div>
       </div>

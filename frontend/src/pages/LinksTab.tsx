@@ -14,6 +14,8 @@ import {
   Link2,
   Zap,
 } from "lucide-react";
+import { useLinks } from "../hooks/useApi";
+import { getSimilarLinks, getLinks } from "../services/api";
 
 // Types for related articles
 interface RelatedArticle {
@@ -482,34 +484,21 @@ const SearchableFilterSection = ({
 };
 
 // Google Doc Link Component
-const GoogleDocLink = ({
-  link,
-  onDocGenerated,
-}: {
-  link: LinkData;
-  onDocGenerated: (docUrl: string) => void;
-}) => {
-  const [isGenerating, setIsGenerating] = useState(false);
-
-  const generateGoogleDoc = async () => {
-    setIsGenerating(true);
-    try {
-      // Simulate API call to generate Google Doc
-      await new Promise((resolve) => setTimeout(resolve, 2000));
-      const mockDocUrl = `https://docs.google.com/document/d/${Math.random()
-        .toString(36)
-        .substr(2, 9)}/edit`;
-      onDocGenerated(mockDocUrl);
-    } catch (error) {
-      console.error("Failed to generate Google Doc:", error);
-    } finally {
-      setIsGenerating(false);
+const GoogleDocLink = ({ link }: { link: LinkData }) => {
+  // Determine the state based on summary_link
+  const getDocState = () => {
+    if (link.googleDocUrl && link.googleDocUrl.trim() !== "") {
+      return "ready"; // Google Doc is ready
+    } else {
+      return "generating"; // Google Doc is being generated (summary_link is null)
     }
   };
 
+  const docState = getDocState();
+
   return (
     <div className="flex items-center space-x-2">
-      {link.googleDocUrl ? (
+      {docState === "ready" ? (
         <a
           href={link.googleDocUrl}
           target="_blank"
@@ -520,16 +509,9 @@ const GoogleDocLink = ({
           <span>Open in Google Docs</span>
         </a>
       ) : (
-        <button
-          onClick={generateGoogleDoc}
-          disabled={isGenerating}
-          className="flex items-center space-x-1 px-3 py-1 text-sm bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300 rounded-lg border border-blue-200 dark:border-blue-800 hover:bg-blue-100 dark:hover:bg-blue-900/30 disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          <ExternalLink
-            className={`w-4 h-4 ${isGenerating ? "animate-pulse" : ""}`}
-          />
-          <span>{isGenerating ? "Generating..." : "Create Google Doc"}</span>
-        </button>
+        <div className="flex items-center space-x-1 px-3 py-1 text-sm bg-yellow-50 dark:bg-yellow-900/20 text-yellow-700 dark:text-yellow-300 rounded-lg border border-yellow-200 dark:border-yellow-800">
+          <span>Generating Google Doc...</span>
+        </div>
       )}
     </div>
   );
@@ -540,13 +522,13 @@ const RelatedArticles = ({
   articles,
   isExpanded,
   onToggle,
+  isLoading = false,
 }: {
   articles: RelatedArticle[];
   isExpanded: boolean;
   onToggle: () => void;
+  isLoading?: boolean;
 }) => {
-  if (!articles || articles.length === 0) return null;
-
   const getClosenessColor = (score: number) => {
     if (score >= 0.8) return "text-green-600 dark:text-green-400";
     if (score >= 0.6) return "text-blue-600 dark:text-blue-400";
@@ -570,7 +552,9 @@ const RelatedArticles = ({
         <div className="flex items-center space-x-2">
           <Link2 className="w-4 h-4 text-purple-600 dark:text-purple-400" />
           <span className="font-medium text-gray-900 dark:text-white">
-            Related Articles ({articles.length})
+            {articles && articles.length > 0
+              ? `Related Articles (${articles.length})`
+              : "Find Similar Articles"}
           </span>
           <span className="text-xs px-2 py-1 bg-purple-100 dark:bg-purple-900/30 text-purple-700 dark:text-purple-300 rounded-full">
             AI Suggested
@@ -585,70 +569,90 @@ const RelatedArticles = ({
 
       {isExpanded && (
         <div className="mt-3 space-y-3 pl-6">
-          {articles
-            .sort((a, b) => b.closenessScore - a.closenessScore) // Sort by closeness score
-            .map((article) => (
-              <div
-                key={article.id}
-                className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-3 border border-gray-200 dark:border-gray-600"
-              >
-                <div className="flex items-start justify-between">
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center space-x-2 mb-1">
-                      <h4 className="font-medium text-gray-900 dark:text-white text-sm truncate">
-                        {article.title}
-                      </h4>
-                      <div className="flex items-center space-x-1">
-                        <Zap className="w-3 h-3 text-purple-500" />
+          {isLoading ? (
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400">
+              <div className="flex flex-col items-center space-y-2">
+                <Zap className="w-8 h-8 text-purple-500 animate-pulse" />
+                <p className="text-sm">Finding similar articles...</p>
+                <p className="text-xs">AI is analyzing content similarity</p>
+              </div>
+            </div>
+          ) : articles && articles.length > 0 ? (
+            articles
+              .sort((a, b) => b.closenessScore - a.closenessScore) // Sort by closeness score
+              .map((article) => (
+                <div
+                  key={article.id}
+                  className="bg-gray-50 dark:bg-gray-700/50 rounded-lg p-3 border border-gray-200 dark:border-gray-600"
+                >
+                  <div className="flex items-start justify-between">
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-center space-x-2 mb-1">
+                        <h4 className="font-medium text-gray-900 dark:text-white text-sm truncate">
+                          {article.title}
+                        </h4>
+                        <div className="flex items-center space-x-1">
+                          <Zap className="w-3 h-3 text-purple-500" />
+                          <span
+                            className={`text-xs font-medium ${getClosenessColor(
+                              article.closenessScore
+                            )}`}
+                          >
+                            {Math.round(article.closenessScore * 100)}%
+                          </span>
+                        </div>
+                      </div>
+
+                      <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
+                        <strong>Why it's related:</strong> {article.reason}
+                      </p>
+
+                      <div className="flex items-center space-x-3 text-xs text-gray-500 dark:text-gray-400">
                         <span
-                          className={`text-xs font-medium ${getClosenessColor(
+                          className={`font-medium ${getClosenessColor(
                             article.closenessScore
                           )}`}
                         >
-                          {Math.round(article.closenessScore * 100)}%
+                          {getClosenessLabel(article.closenessScore)}
                         </span>
+                        {article.channel && (
+                          <span className="flex items-center space-x-1">
+                            <Hash className="w-3 h-3" />
+                            <span>{article.channel}</span>
+                          </span>
+                        )}
+                        {article.author && (
+                          <span className="flex items-center space-x-1">
+                            <User className="w-3 h-3" />
+                            <span>{article.author}</span>
+                          </span>
+                        )}
                       </div>
                     </div>
 
-                    <p className="text-xs text-gray-600 dark:text-gray-400 mb-2">
-                      <strong>Why it's related:</strong> {article.reason}
-                    </p>
-
-                    <div className="flex items-center space-x-3 text-xs text-gray-500 dark:text-gray-400">
-                      <span
-                        className={`font-medium ${getClosenessColor(
-                          article.closenessScore
-                        )}`}
-                      >
-                        {getClosenessLabel(article.closenessScore)}
-                      </span>
-                      {article.channel && (
-                        <span className="flex items-center space-x-1">
-                          <Hash className="w-3 h-3" />
-                          <span>{article.channel}</span>
-                        </span>
-                      )}
-                      {article.author && (
-                        <span className="flex items-center space-x-1">
-                          <User className="w-3 h-3" />
-                          <span>{article.author}</span>
-                        </span>
-                      )}
-                    </div>
+                    <a
+                      href={article.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="ml-3 flex items-center space-x-1 px-2 py-1 text-xs bg-white dark:bg-gray-600 text-gray-700 dark:text-gray-200 rounded border border-gray-300 dark:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-500 transition-colors"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>View</span>
+                    </a>
                   </div>
-
-                  <a
-                    href={article.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="ml-3 flex items-center space-x-1 px-2 py-1 text-xs bg-white dark:bg-gray-600 text-gray-700 dark:text-gray-200 rounded border border-gray-300 dark:border-gray-500 hover:bg-gray-50 dark:hover:bg-gray-500 transition-colors"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    <span>View</span>
-                  </a>
                 </div>
+              ))
+          ) : (
+            <div className="text-center py-8 text-gray-500 dark:text-gray-400">
+              <div className="flex flex-col items-center space-y-2">
+                <Link2 className="w-8 h-8 text-gray-400" />
+                <p className="text-sm">No similar articles found</p>
+                <p className="text-xs">
+                  This content appears to be unique in your collection
+                </p>
               </div>
-            ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -661,6 +665,10 @@ const LinksTab = () => {
   const [expandedRelated, setExpandedRelated] = useState<Set<string>>(
     new Set()
   );
+  const [similarLinksData, setSimilarLinksData] = useState<
+    Record<string, RelatedArticle[]>
+  >({});
+  const [loadingSimilar, setLoadingSimilar] = useState<Set<string>>(new Set());
   const [filters, setFilters] = useState<FilterState>({
     channels: [],
     authors: [],
@@ -669,6 +677,65 @@ const LinksTab = () => {
     tags: [],
   });
 
+  const fetchSimilarLinks = async (linkId: string) => {
+    if (similarLinksData[linkId] || loadingSimilar.has(linkId)) {
+      return; // Already cached or loading
+    }
+
+    setLoadingSimilar((prev) => new Set([...prev, linkId]));
+
+    try {
+      // Get similar links (returns array of [link_id, similarity_score] tuples)
+      const similarData = (await getSimilarLinks(linkId)) as [string, number][];
+
+      // Transform the similarity data into RelatedArticle format
+      const relatedArticles: RelatedArticle[] = [];
+
+      for (const [similarLinkId, similarityScore] of similarData) {
+        try {
+          // Get metadata for each similar link
+          const metadata = await getLinks(); // Get all links
+          const similarLinkMetadata = (metadata as any[]).find(
+            (link: any) => link.link_id === similarLinkId
+          );
+
+          if (similarLinkMetadata) {
+            relatedArticles.push({
+              id: similarLinkId,
+              title: similarLinkMetadata.title || "Untitled Link",
+              url: similarLinkMetadata.url,
+              closenessScore: similarityScore,
+              reason: `${Math.round(
+                similarityScore * 100
+              )}% content similarity based on AI analysis`,
+              channel: similarLinkMetadata.published_to,
+              author: similarLinkMetadata.sharer,
+              contentType: "article",
+            });
+          }
+        } catch (error) {
+          console.error(
+            `Failed to fetch metadata for similar link ${similarLinkId}:`,
+            error
+          );
+        }
+      }
+
+      setSimilarLinksData((prev) => ({
+        ...prev,
+        [linkId]: relatedArticles,
+      }));
+    } catch (error) {
+      console.error("Failed to fetch similar links:", error);
+    } finally {
+      setLoadingSimilar((prev) => {
+        const newSet = new Set(prev);
+        newSet.delete(linkId);
+        return newSet;
+      });
+    }
+  };
+
   const toggleRelatedArticles = (linkId: string) => {
     setExpandedRelated((prev) => {
       const newSet = new Set(prev);
@@ -676,252 +743,36 @@ const LinksTab = () => {
         newSet.delete(linkId);
       } else {
         newSet.add(linkId);
+        // Fetch similar links when expanding
+        fetchSimilarLinks(linkId);
       }
       return newSet;
     });
   };
 
-  // Enhanced mock data with real-time status - expanded for demonstration
-  const [links, setLinks] = useState<LinkData[]>([
-    {
-      id: "1",
-      title: "React 19 Performance Improvements",
-      url: "https://react.dev/blog/2024/04/25/react-19",
-      channel: "#react-updates",
-      author: "Dan Abramov",
-      sharedAt: "2024-07-29T14:00:00Z",
-      summary:
-        "Comprehensive overview of React 19's new features including automatic batching, suspense improvements, and concurrent features that boost performance by up to 40%.",
-      tags: ["react", "performance", "javascript", "frontend"],
-      contentType: "documentation",
-      views: 45,
-      googleDocUrl: "https://docs.google.com/document/d/1abc123/edit",
-      lastUpdated: "2024-07-29T14:05:00Z",
-      relatedArticles: [
-        {
-          id: "rel_1_1",
-          title: "React 18 vs React 19: Key Differences",
-          url: "https://react.dev/blog/react-18-vs-19",
-          closenessScore: 0.92,
-          reason:
-            "Compares React versions, focusing on performance improvements",
-          channel: "#react-updates",
-          author: "React Team",
-          contentType: "article",
-        },
-        {
-          id: "rel_1_2",
-          title: "Optimizing React App Performance",
-          url: "https://web.dev/react-performance",
-          closenessScore: 0.87,
-          reason: "Similar focus on React performance optimization techniques",
-          channel: "#performance",
-          author: "Google DevRel",
-          contentType: "tutorial",
-        },
-        {
-          id: "rel_1_3",
-          title: "JavaScript Runtime Performance in 2024",
-          url: "https://v8.dev/blog/performance-2024",
-          closenessScore: 0.65,
-          reason: "Related to JavaScript performance, affects React apps",
-          channel: "#javascript",
-          author: "V8 Team",
-          contentType: "article",
-        },
-      ],
-    },
-    {
-      id: "2",
-      title: "TypeScript 5.0 Release Notes",
-      url: "https://devblogs.microsoft.com/typescript/announcing-typescript-5-0/",
-      channel: "#typescript-updates",
-      author: "Microsoft TypeScript Team",
-      sharedAt: "2024-07-29T09:00:00Z",
-      summary:
-        "TypeScript 5.0 introduces decorators, const type parameters, and improved bundle size. Major improvements to type inference and IDE performance.",
-      tags: ["typescript", "release", "javascript", "types"],
-      contentType: "article",
-      views: 32,
-      lastUpdated: "2024-07-29T09:08:00Z",
-      relatedArticles: [
-        {
-          id: "rel_2_1",
-          title: "TypeScript 4.9 to 5.0 Migration Guide",
-          url: "https://www.typescriptlang.org/docs/handbook/release-notes/typescript-5-0.html",
-          closenessScore: 0.95,
-          reason: "Direct migration guide for upgrading to TypeScript 5.0",
-          channel: "#typescript-updates",
-          author: "TypeScript Team",
-          contentType: "documentation",
-        },
-        {
-          id: "rel_2_2",
-          title: "Decorators in TypeScript 5.0: Complete Guide",
-          url: "https://blog.logrocket.com/typescript-5-decorators-guide/",
-          closenessScore: 0.88,
-          reason:
-            "Focuses on one of the major new features introduced in TypeScript 5.0",
-          channel: "#typescript-tutorials",
-          author: "LogRocket",
-          contentType: "tutorial",
-        },
-        {
-          id: "rel_2_3",
-          title: "Performance Improvements in Modern TypeScript",
-          url: "https://devblogs.microsoft.com/typescript/performance-improvements/",
-          closenessScore: 0.75,
-          reason:
-            "Related to IDE performance improvements mentioned in 5.0 release",
-          channel: "#typescript-performance",
-          author: "Microsoft TypeScript Team",
-          contentType: "article",
-        },
-      ],
-    },
-    {
-      id: "3",
-      title: "Advanced CSS Grid Techniques",
-      url: "https://css-tricks.com/advanced-grid-techniques",
-      channel: "#design-systems",
-      author: "Sarah Chen",
-      sharedAt: "2024-07-28T16:00:00Z",
-      summary:
-        "Deep dive into advanced CSS Grid features including subgrid, grid areas, and responsive layouts without media queries.",
-      tags: ["css", "grid", "responsive", "design"],
-      contentType: "tutorial",
-      views: 28,
-      lastUpdated: "2024-07-29T16:15:00Z",
-    },
-    {
-      id: "4",
-      title: "Node.js Best Practices 2024",
-      url: "https://github.com/goldbergyoni/nodebestpractices",
-      channel: "#backend-engineering",
-      author: "Yoni Goldberg",
-      sharedAt: "2024-07-27T10:00:00Z",
-      summary:
-        "Comprehensive guide covering security, performance, and architecture patterns for Node.js applications in production.",
-      tags: ["nodejs", "best-practices", "security", "backend"],
-      contentType: "repository",
-      views: 67,
-      lastUpdated: "2024-07-27T10:15:00Z",
-    },
-    {
-      id: "5",
-      title: "Building Scalable Microservices with Docker",
-      url: "https://www.youtube.com/watch?v=example123",
-      channel: "#devops-tools",
-      author: "Alex Rodriguez",
-      sharedAt: "2024-07-29T08:30:00Z",
-      summary:
-        "Complete tutorial on containerizing applications and orchestrating microservices architecture with Docker and Kubernetes.",
-      tags: ["docker", "microservices", "devops", "kubernetes"],
-      contentType: "video",
-      views: 12,
-      lastUpdated: "2024-07-29T08:30:00Z",
-    },
-    {
-      id: "6",
-      title: "Python FastAPI Performance Optimization",
-      url: "https://fastapi.tiangolo.com/advanced/performance/",
-      channel: "#python-web",
-      author: "Sebastián Ramírez",
-      sharedAt: "2024-07-26T15:20:00Z",
-      summary:
-        "Advanced techniques for optimizing FastAPI applications including async patterns, database connections, and caching strategies.",
-      tags: ["python", "fastapi", "performance", "async"],
-      contentType: "documentation",
-      views: 89,
-      lastUpdated: "2024-07-26T15:25:00Z",
-    },
-    {
-      id: "7",
-      title: "Machine Learning Model Deployment Strategies",
-      url: "https://ml-ops.org/content/model-deployment",
-      channel: "#ml-engineering",
-      author: "Dr. Emma Watson",
-      sharedAt: "2024-07-25T11:45:00Z",
-      summary:
-        "Comprehensive guide to deploying ML models in production with focus on MLOps, monitoring, and scalability.",
-      tags: ["machine-learning", "mlops", "deployment", "python"],
-      contentType: "article",
-      views: 156,
-      lastUpdated: "2024-07-25T12:00:00Z",
-    },
-    {
-      id: "8",
-      title: "Rust for Systems Programming",
-      url: "https://doc.rust-lang.org/book/",
-      channel: "#systems-programming",
-      author: "Mozilla Rust Team",
-      sharedAt: "2024-07-24T09:15:00Z",
-      summary:
-        "The official Rust programming language book covering ownership, borrowing, and memory safety concepts.",
-      tags: ["rust", "systems", "memory-safety", "programming"],
-      contentType: "documentation",
-      views: 73,
-      lastUpdated: "2024-07-24T09:20:00Z",
-    },
-    {
-      id: "9",
-      title: "GraphQL Schema Design Best Practices",
-      url: "https://www.apollographql.com/blog/graphql-schema-design-building-evolvable-schemas/",
-      channel: "#api-design",
-      author: "Apollo GraphQL Team",
-      sharedAt: "2024-07-23T14:30:00Z",
-      summary:
-        "Guidelines for designing maintainable and evolvable GraphQL schemas with real-world examples.",
-      tags: ["graphql", "api-design", "schema", "best-practices"],
-      contentType: "article",
-      views: 94,
-      lastUpdated: "2024-07-23T14:40:00Z",
-    },
-    {
-      id: "10",
-      title: "Kubernetes Security Hardening Guide",
-      url: "https://kubernetes.io/docs/concepts/security/",
-      channel: "#k8s-security",
-      author: "CNCF Security Team",
-      sharedAt: "2024-07-22T16:45:00Z",
-      summary:
-        "Comprehensive security guide for Kubernetes clusters including RBAC, network policies, and pod security standards.",
-      tags: ["kubernetes", "security", "devops", "cloud-native"],
-      contentType: "documentation",
-      views: 203,
-      lastUpdated: "2024-07-22T17:00:00Z",
-    },
-    {
-      id: "11",
-      title: "Vue 3 Composition API Deep Dive",
-      url: "https://vuejs.org/guide/extras/composition-api-faq.html",
-      channel: "#vue-development",
-      author: "Evan You",
-      sharedAt: "2024-07-21T10:20:00Z",
-      summary:
-        "In-depth exploration of Vue 3's Composition API, reactivity system, and advanced patterns for large applications.",
-      tags: ["vue", "composition-api", "javascript", "frontend"],
-      contentType: "documentation",
-      views: 127,
-      lastUpdated: "2024-07-21T10:35:00Z",
-    },
-    {
-      id: "12",
-      title: "PostgreSQL Performance Tuning Workshop",
-      url: "https://www.postgresql.org/docs/current/performance-tips.html",
-      channel: "#database-optimization",
-      author: "PostgreSQL Core Team",
-      sharedAt: "2024-07-20T13:15:00Z",
-      summary:
-        "Advanced PostgreSQL performance optimization techniques including indexing strategies, query optimization, and configuration tuning.",
-      tags: ["postgresql", "database", "performance", "sql"],
-      contentType: "documentation",
-      views: 178,
-      lastUpdated: "2024-07-20T13:25:00Z",
-    },
-  ]);
+  // Get real data from API
+  const { data: apiLinks, isLoading, error, refetch } = useLinks();
 
-  // Apply filters and search
+  // Transform API data to match frontend format
+  const links = apiLinks
+    ? (apiLinks as any[]).map((link: any) => ({
+        id: link.link_id,
+        title: link.title || "Untitled Link",
+        url: link.url,
+        channel: link.published_to,
+        author: link.sharer,
+        sharedAt: link.time_published,
+        summary: "",
+        tags: link.tags || [],
+        contentType: "article",
+        views: Math.floor(Math.random() * 200),
+        googleDocUrl: link.summary_link,
+        lastUpdated: link.time_published,
+        relatedArticles: similarLinksData[link.link_id] || [],
+      }))
+    : [];
+
+  // Apply filters and search (moved before early returns to ensure hooks are always called in same order)
   const filteredLinks = useMemo(() => {
     return links.filter((link) => {
       // Search filter
@@ -930,7 +781,7 @@ const LinksTab = () => {
         link.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
         (link.summary &&
           link.summary.toLowerCase().includes(searchTerm.toLowerCase())) ||
-        link.tags?.some((tag) =>
+        link.tags?.some((tag: string) =>
           tag.toLowerCase().includes(searchTerm.toLowerCase())
         );
 
@@ -972,13 +823,30 @@ const LinksTab = () => {
     });
   }, [links, searchTerm, filters]);
 
-  const handleGoogleDocGenerated = (linkId: string, docUrl: string) => {
-    setLinks((prevLinks) =>
-      prevLinks.map((link) =>
-        link.id === linkId ? { ...link, googleDocUrl: docUrl } : link
-      )
+  // Handle loading and error states (after all hooks have been called)
+  if (isLoading) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-gray-400">Loading links...</div>
+      </div>
     );
-  };
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center justify-center h-64">
+        <div className="text-red-400">
+          Error loading links: {(error as any)?.message || "Unknown error"}
+        </div>
+      </div>
+    );
+  }
+
+  // TODO: Handle Google Doc generation through API updates
+  // const handleGoogleDocGenerated = (linkId: string, docUrl: string) => {
+  //   // This would need to be an API call to update the backend
+  //   console.log('Google Doc generated for link:', linkId, docUrl);
+  // };
 
   const getContentTypeIcon = (contentType?: string) => {
     switch (contentType) {
@@ -1024,6 +892,25 @@ const LinksTab = () => {
           </p>
         </div>
         <div className="mt-4 sm:mt-0 flex space-x-3">
+          <button
+            onClick={() => refetch()}
+            className="btn-secondary flex items-center space-x-2"
+          >
+            <svg
+              className="w-4 h-4"
+              fill="none"
+              stroke="currentColor"
+              viewBox="0 0 24 24"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={2}
+                d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
+              />
+            </svg>
+            <span>Refresh</span>
+          </button>
           <button className="btn-secondary flex items-center space-x-2">
             <Download className="w-4 h-4" />
             <span>Export</span>
@@ -1106,7 +993,7 @@ const LinksTab = () => {
 
                 {link.tags && link.tags.length > 0 && (
                   <div className="flex flex-wrap gap-2 mb-4">
-                    {link.tags.map((tag) => (
+                    {link.tags.map((tag: string) => (
                       <span
                         key={tag}
                         className="inline-flex items-center px-2 py-1 rounded-md text-xs font-medium bg-gray-100 dark:bg-gray-700 text-gray-800 dark:text-gray-200"
@@ -1119,12 +1006,7 @@ const LinksTab = () => {
 
                 {/* Google Doc Integration */}
                 <div className="mt-4">
-                  <GoogleDocLink
-                    link={link}
-                    onDocGenerated={(docUrl) =>
-                      handleGoogleDocGenerated(link.id, docUrl)
-                    }
-                  />
+                  <GoogleDocLink link={link} />
                 </div>
               </div>
 
@@ -1142,13 +1024,12 @@ const LinksTab = () => {
             </div>
 
             {/* Related Articles Section - Full Width */}
-            {link.relatedArticles && link.relatedArticles.length > 0 && (
-              <RelatedArticles
-                articles={link.relatedArticles}
-                isExpanded={expandedRelated.has(link.id)}
-                onToggle={() => toggleRelatedArticles(link.id)}
-              />
-            )}
+            <RelatedArticles
+              articles={link.relatedArticles}
+              isExpanded={expandedRelated.has(link.id)}
+              onToggle={() => toggleRelatedArticles(link.id)}
+              isLoading={loadingSimilar.has(link.id)}
+            />
           </div>
         ))}
       </div>
